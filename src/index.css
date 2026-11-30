@@ -396,6 +396,11 @@ label.inline select { width: auto; }
 .reason-row { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 12px; align-items: center; font-size: 15px; padding: 4px 0; }
 .reason-row .eff { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .doc-image { background: #E9E4D8; border-radius: 10px; padding: 14px; display: flex; justify-content: center; }
+.word-preview { background: #fff; color: #1a1a1a; border-radius: 6px; padding: 24px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.word-preview:empty { display: none; }
+.word-preview img { max-width: 100%; height: auto; }
+.word-preview table { border-collapse: collapse; max-width: 100%; }
+.word-preview td, .word-preview th { border: 1px solid #ccc; padding: 4px 6px; }
 .doc-image img { max-width: 100%; max-height: 640px; box-shadow: 0 2px 10px rgba(0,0,0,0.15); background: #fff; }
 .pair-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 360px) minmax(0, 1fr); gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line-soft); }
 /* AHP pairwise slider: drag toward the criterion that matters more (Saaty 9 .. 1 .. 9) */

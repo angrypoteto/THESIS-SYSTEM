@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ACCEPTED_TYPES, formatBytes, prepareUpload, sha256Hex } from '../../lib/files'
+import { ACCEPT, extOf, formatBytes, isPhoto, prepareUpload, sha256Hex, toDrawable } from '../../lib/files'
 import { Icon } from '../../components/Icons'
 import { supabase } from '../../lib/supabase'
 import type { DocumentRow, DocumentType } from '../../lib/types'
@@ -32,8 +32,8 @@ export function DocumentsSection({ data, readOnly, reload }: SectionProps) {
     <section className="card">
       <h2>Documents</h2>
       <p className="muted">
-        Take photos in good light with the page flat and the whole page in the frame, or upload a PDF scan. Photos are reduced
-        in size on your phone before upload. Unclear documents go to a staff member; they are never rejected automatically.
+        Take photos in good light with the page flat and the whole page in the frame, or upload a PDF or Word (.docx) file.
+        Any phone photo works, iPhone photos included. Photos are reduced in size on your phone before upload. Unclear documents go to a staff member; they are never rejected automatically.
       </p>
       <div className="doc-list">
         {data.docTypes.filter((t) => t.required_when !== 'member_ill' || anyIll).map((t) => (
@@ -53,11 +53,11 @@ export function DocumentsSection({ data, readOnly, reload }: SectionProps) {
 }
 
 /** Quick readability check on the phone before uploading (redesign, Nov 24): too dark, too blurry or too small.
- *  Advice only: the applicant can still upload. PDFs are not checked. */
+ *  Advice only: the applicant can still upload. PDFs and Word files are not checked. */
 async function readability(file: File): Promise<string | null> {
-  if (!file.type.startsWith('image/')) return null
+  if (!isPhoto(file)) return null
   try {
-    const bmp = await createImageBitmap(file)
+    const bmp = await createImageBitmap(await toDrawable(file))
     if (Math.min(bmp.width, bmp.height) < 600) return 'The photo is small, so the text may be hard to read.'
     const w = 320, h = Math.round((bmp.height / bmp.width) * 320)
     const c = document.createElement('canvas'); c.width = w; c.height = h
@@ -106,7 +106,7 @@ export function DocCard(props: {
     if (reason) return setDoubt({ file, reason })
     setDoubt(null)
     await upload(file)
-    if (file.type.startsWith('image/')) setReadable(true)
+    if (isPhoto(file)) setReadable(true)
   }
 
   async function upload(file: File) {
@@ -115,7 +115,7 @@ export function DocCard(props: {
     try {
       const blob = await prepareUpload(file)
       const hash = await sha256Hex(blob)
-      const ext = blob.type === 'application/pdf' ? 'pdf' : 'jpg'
+      const ext = extOf(blob)
       // folder per applicant, then application: matches the storage policy
       const path = `${applicantId}/${appId}/${type.code}-${Date.now()}.${ext}`
       const up = await supabase.storage.from('documents').upload(path, blob, { contentType: blob.type, upsert: false })
@@ -190,7 +190,7 @@ export function DocCard(props: {
             {busy ? 'Uploading…' : current ? 'Replace' : 'Upload a file'}
             <input
               type="file"
-              accept={ACCEPTED_TYPES.join(',')}
+              accept={ACCEPT}
               disabled={busy}
               onChange={(e) => {
                 const f = e.target.files?.[0]
