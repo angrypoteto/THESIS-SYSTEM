@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useStaff } from '../../components/StaffLayout'
 import { supabase } from '../../lib/supabase'
 import { labelDoc } from '../../lib/staff'
+import { DOCX_TYPE } from '../../lib/files'
 
 interface DocRow {
   id: string
@@ -131,6 +132,7 @@ export function DocumentCheck() {
   if (!doc) return <SkeletonPage cards={1} side />
   const a = doc.applications?.applicants
   const isPdf = doc.mime_type === 'application/pdf'
+  const isWord = doc.mime_type === DOCX_TYPE
   const expected: [string, string][] = [
     ['Name', a?.profiles?.full_name ?? '—'],
     ['Student number', a?.profiles?.student_number ?? '—'],
@@ -148,7 +150,7 @@ export function DocumentCheck() {
         <div>
           <Link to={`/staff/applicants/${doc.application_id}`} state={location.state} className="back">← Back to the applicant</Link>
           <h1>{labelDoc(doc.type_code).replace(/^./, (c) => c.toUpperCase())} · {a?.profiles?.full_name}</h1>
-          <p>Uploaded {new Date(doc.uploaded_at).toLocaleString('en-PH')} · {isPdf ? 'PDF' : 'photo'}, {Math.round((doc.size_bytes ?? 0) / 1024)} KB</p>
+          <p>Uploaded {new Date(doc.uploaded_at).toLocaleString('en-PH')} · {isPdf ? 'PDF' : isWord ? 'Word file' : 'photo'}, {Math.round((doc.size_bytes ?? 0) / 1024)} KB</p>
         </div>
         <span className={`pill ${decided ? (doc.verification_status === 'accepted' ? 'ok' : 'warn') : 'warn'}`}>{decided ? doc.verification_status : doc.verification_status === 'pass' ? 'OCR: all matched' : 'Needs a person'}</span>
       </div>
@@ -158,6 +160,8 @@ export function DocumentCheck() {
           <div className="doc-image">
             {!url ? <p className="muted">Opening a short-lived link…</p> : isPdf ? (
               <a className="btn" href={url} target="_blank" rel="noreferrer">Open the PDF (link valid 5 minutes)</a>
+            ) : isWord ? (
+              <WordPreview url={url} />
             ) : (
               <img src={url} alt={`Uploaded ${labelDoc(doc.type_code)}`} />
             )}
@@ -237,10 +241,7 @@ export function DocumentCheck() {
             {error && <p className="error" role="alert">{error}</p>}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
               <button className="btn btn-lg btn-block" disabled={busy} onClick={() => decide('accepted')}>Accept document</button>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }}>
-                <button className="btn btn-outline" style={{ flex: '1 1 200px' }} disabled={busy} onClick={() => decide('reupload')}>Ask for a clearer copy</button>
-                <RejectButton busy={busy} onConfirm={() => decide('rejected')} />
-              </div>
+              <button className="btn btn-outline btn-block" disabled={busy} onClick={() => decide('reupload')}>Ask for a clearer copy</button>
             </div>
           </section>
         </aside>
@@ -249,15 +250,33 @@ export function DocumentCheck() {
   )
 }
 
-/** Destructive action: small, set apart, and needs a second click (no browser dialog). */
-function RejectButton({ busy, onConfirm }: { busy: boolean; onConfirm: () => void }) {
-  const [armed, setArmed] = useState(false)
-  return armed ? (
-    <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-      <button className="btn btn-danger-outline" disabled={busy} onClick={onConfirm}>Yes, reject</button>
-      <button className="btn-danger-link" onClick={() => setArmed(false)}>Cancel</button>
-    </span>
-  ) : (
-    <button className="btn-danger-link" onClick={() => setArmed(true)}>Reject…</button>
+/** A Word file shown in the page (docx-preview, loaded only when a Word file is opened), with a download link. */
+function WordPreview({ url }: { url: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [state, setState] = useState<'loading' | 'ok' | 'failed'>('loading')
+  useEffect(() => {
+    let live = true
+    ;(async () => {
+      try {
+        const [{ renderAsync }, res] = await Promise.all([import('docx-preview'), fetch(url)])
+        if (!res.ok) throw new Error(String(res.status))
+        const blob = await res.blob()
+        if (!live || !box.current) return
+        box.current.innerHTML = ''
+        await renderAsync(blob, box.current, undefined, { inWrapper: false, ignoreWidth: true, ignoreHeight: true, breakPages: false })
+        if (live) setState('ok')
+      } catch {
+        if (live) setState('failed')
+      }
+    })()
+    return () => { live = false }
+  }, [url])
+  return (
+    <div style={{ width: '100%' }}>
+      {state === 'loading' && <p className="muted">Opening the Word file…</p>}
+      {state === 'failed' && <p className="error">The Word file could not be shown here. Download it to check it.</p>}
+      <div ref={box} className="word-preview" />
+      <a className="btn btn-outline" style={{ marginTop: 10 }} href={url} target="_blank" rel="noreferrer">Download the Word file (link valid 5 minutes)</a>
+    </div>
   )
 }

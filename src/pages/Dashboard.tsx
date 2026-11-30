@@ -184,7 +184,7 @@ function ApplicantHome() {
                   <li key={d.code}>{d.name}{d.required_when === 'member_ill' && <span className="muted"> (if a household member is ill)</span>}</li>
                 ))}
               </ul>
-              <p className="small muted" style={{ marginBottom: 0 }}>Clear phone photos in good light are fine. PDF scans also work.</p>
+              <p className="small muted" style={{ marginBottom: 0 }}>Clear phone photos in good light are fine. PDF and Word files also work.</p>
             </section>
           )}
         </div>

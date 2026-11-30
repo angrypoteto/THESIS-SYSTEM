@@ -147,7 +147,7 @@ export function Landing() {
             {docs.filter((d) => d.stage === 1).map((d) => <li key={d.code}>{d.name}</li>)}
           </ul>
           <p className="small" style={{ margin: '12px 0 0' }}>If you pass the qualifying exam, the step 2 requirements appear on your dashboard.</p>
-          <p className="small muted" style={{ marginBottom: 0 }}>Clear phone photos in good light are fine. PDF scans also work.</p>
+          <p className="small muted" style={{ marginBottom: 0 }}>Clear phone photos in good light are fine. PDF and Word files also work.</p>
         </section>
         <section className="card">
           <h2>Your data</h2>
