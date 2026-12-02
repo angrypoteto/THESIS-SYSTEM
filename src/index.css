@@ -383,7 +383,10 @@ label.inline select { width: auto; }
 .map { height: 380px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); margin: 12px 0 6px; }
 .doc-list { display: flex; flex-direction: column; gap: 10px; }
 /* state = the whole card (tint + border), never a coloured side stripe */
-.doc-card { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; flex-wrap: wrap; background: var(--surface); }
+/* text on the left, buttons always on the right, however long the description (owner, Dec 2); stacked on phones */
+.doc-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.doc-card .doc-actions { justify-content: flex-end; }
+@media (max-width: 560px) { .doc-card { grid-template-columns: 1fr; } .doc-card .doc-actions { justify-content: flex-start; } }
 .doc-card.has-doc { background: #EEF7F1; border-color: var(--ok-line); }
 .doc-card.attention { background: var(--warn-bg); border-color: var(--warn-line); }
 .file-button { position: relative; overflow: hidden; }
