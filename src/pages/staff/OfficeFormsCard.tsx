@@ -15,7 +15,7 @@ interface Row {
   siblings: number | null
   birth_order: number | null
   years_in_city: number | null
-  parents: { father?: ParentInfo; mother?: ParentInfo }
+  parents: { father?: ParentInfo; mother?: ParentInfo; guardian?: ParentInfo & { relationship?: string } }
   education: Education
   character_refs: CharacterRef[]
   category: 'scholar' | 'grantee' | null
@@ -112,6 +112,14 @@ export function OfficeFormsCard({ appId, canSetCategory }: { appId: string; canS
           </dl>
           {parent('Father', r.parents?.father)}
           {parent('Mother', r.parents?.mother)}
+          {r.parents?.guardian && (r.parents.father?.status ?? 'living') !== 'living' && (r.parents.mother?.status ?? 'living') !== 'living' && (
+            <dl className="facts">
+              <dt>Guardian&rsquo;s name</dt><dd>{r.parents.guardian.name || '—'}{r.parents.guardian.relationship ? ` (${r.parents.guardian.relationship})` : ''}</dd>
+              <dt>Occupation</dt><dd>{r.parents.guardian.occupation || '—'}</dd>
+              <dt>Company &amp; address</dt><dd>{r.parents.guardian.company || '—'}</dd>
+              <dt>Annual income</dt><dd>{peso(r.parents.guardian.annual_income)}</dd>
+            </dl>
+          )}
           <table className="table">
             <thead><tr><th>Education</th><th>School</th><th>Year graduated</th><th>Honors</th></tr></thead>
             <tbody>

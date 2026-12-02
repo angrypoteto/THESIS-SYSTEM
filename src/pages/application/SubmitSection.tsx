@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import type { SectionProps } from './ApplicationPage'
 import { rosterProblems } from '../../lib/validation'
+import { docNeeded, parentLiving } from '../../lib/types'
 import type { ParentInfo } from '../../lib/office'
 
 // a parent block is complete when marked deceased / not with the family, or with name and occupation (same rule as the database)
@@ -24,6 +25,9 @@ export function SubmitSection({ data, readOnly, reload }: SectionProps) {
           ['Height and weight', app.height_in != null && app.weight_kg != null],
           ['Siblings, order of birth, years in Mandaluyong', app.siblings != null && app.birth_order != null && app.years_in_city != null],
           ['Father’s and mother’s details', parentOk(app.parents?.father) && parentOk(app.parents?.mother)],
+          ...(!parentLiving(app, 'father') && !parentLiving(app, 'mother')
+            ? [['Guardian’s name and occupation', Boolean(app.parents?.guardian?.name?.trim() && app.parents?.guardian?.occupation?.trim())] as [string, boolean]]
+            : []),
           ['Education history and SHS track', Boolean(app.education?.elementary?.school && app.education?.jhs?.school && app.education?.track)],
           ['Three references', (app.character_refs ?? []).filter((r) => r.name?.trim() && r.contact?.trim()).length >= 3],
           ['Voter and other-scholarship questions', app.is_registered_voter != null && app.other_scholarship != null],
@@ -36,7 +40,7 @@ export function SubmitSection({ data, readOnly, reload }: SectionProps) {
           ['General weighted average', app.gwa_declared != null && (applicant.year_level !== 2 || app.shs_gwa != null)],
         ] as [string, boolean][])),
     ...docTypes
-      .filter((t) => t.required)
+      .filter((t) => t.stage <= (app.stage ?? 1) && docNeeded(t, app, members))
       .map((t): [string, boolean] => [t.name, documents.some((d) => d.type_code === t.code)]),
   ]
   const ready = checks.every(([, ok]) => ok)

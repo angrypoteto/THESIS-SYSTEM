@@ -5,7 +5,8 @@ import { supabase } from '../../lib/supabase'
 import type { HouseholdMember } from '../../lib/types'
 import { rosterProblems } from '../../lib/validation'
 import type { SectionProps } from './ApplicationPage'
-import { SaveBar, useSave } from './SaveBar'
+import { SaveBar, useSave, useStepProblem } from './SaveBar'
+import { overLimitText, useIncomeLimit } from '../../lib/income'
 
 const blank = (): HouseholdMember => ({
   full_name: '',
@@ -30,27 +31,45 @@ export function HouseholdSection({ data, readOnly, reload }: SectionProps) {
   const total = members.reduce((s, m) => s + (Number(m.monthly_income) || 0), 0)
   const problems = rosterProblems(members)
   const perCapita = members.length ? (Number(income || total) / members.length) : 0
+  // income guideline (owner, Dec 3): warn in red when the household earns over the limit a year
+  const limit = useIncomeLimit()
+  const annual = Number(income || total) * 12
+  const overLimit = annual > limit
 
   const update = (i: number, patch: Partial<HouseholdMember>) =>
     setMembers(members.map((m, j) => (j === i ? { ...m, ...patch } : m)))
 
+  const declaredNow = income === '' ? total : Number(income)
+  // which box the first roster problem is in (for the Continue button)
+  const selfIdx = members.findIndex((m) => m.relationship === 'self')
+  const secondSelf = members.findIndex((m, j) => j > selfIdx && m.relationship === 'self')
+  const noName = members.findIndex((m) => !m.full_name.trim())
+  const badAge = members.findIndex((m) => m.age < 0 || m.age > 120 || !Number.isFinite(m.age))
+  const youngParent = selfIdx < 0 ? -1 : members.findIndex((m) => (m.relationship === 'father' || m.relationship === 'mother') && m.age - members[selfIdx].age < 15)
+  const rosterField = selfIdx < 0 ? 'ap-member-0-rel' : secondSelf >= 0 ? `ap-member-${secondSelf}-rel`
+    : noName >= 0 ? `ap-member-${noName}-name` : badAge >= 0 ? `ap-member-${badAge}-age`
+    : youngParent >= 0 ? `ap-member-${youngParent}-age` : undefined
+  const problem = problems.length ? { text: problems[0], field: rosterField }
+    : !Number.isFinite(declaredNow) || declaredNow < 0 ? { text: 'Enter a valid monthly household income.', field: 'ap-household-income' } : null
+  useStepProblem('household', problem)
+
   async function onSave() {
-    if (problems.length) return save.fail(problems.join(' '))
-    const declared = income === '' ? total : Number(income)
-    if (!Number.isFinite(declared) || declared < 0) return save.fail('Enter a valid monthly household income.')
+    // always save the roster (values the database cannot take yet are cleaned); the household income counts only
+    // once the roster is complete, so this part is not marked done early (owner, Dec 3)
+    const declared = problem ? null : declaredNow
     await save.run(async () => {
       // replace the roster: simplest correct approach for a small list
       const del = await supabase.from('household_members').delete().eq('application_id', data.app.id)
       if (del.error) throw del.error
-      const ins = await supabase.from('household_members').insert(
+      const ins = members.length === 0 ? { error: null } : await supabase.from('household_members').insert(
         members.map((m) => ({
           application_id: data.app.id,
           full_name: m.full_name.trim(),
           relationship: m.relationship,
-          age: Number(m.age),
+          age: Math.min(120, Math.max(0, Math.round(Number(m.age)) || 0)),
           is_studying: m.is_studying,
           is_working: m.is_working,
-          monthly_income: Number(m.monthly_income) || 0,
+          monthly_income: Math.max(0, Number(m.monthly_income) || 0),
           has_illness: m.has_illness,
         })),
       )
@@ -83,12 +102,14 @@ export function HouseholdSection({ data, readOnly, reload }: SectionProps) {
         {members.map((m, i) => (
           <div className="roster-row" key={i}>
             <input
+              id={`ap-member-${i}-name`}
               aria-label="Name"
               value={m.full_name}
               disabled={readOnly}
               onChange={(e) => update(i, { full_name: e.target.value })}
             />
             <select
+              id={`ap-member-${i}-rel`}
               aria-label="Relationship"
               value={m.relationship}
               disabled={readOnly}
@@ -101,6 +122,7 @@ export function HouseholdSection({ data, readOnly, reload }: SectionProps) {
               ))}
             </select>
             <input
+              id={`ap-member-${i}-age`}
               aria-label="Age"
               type="number"
               min={0}
@@ -170,11 +192,14 @@ export function HouseholdSection({ data, readOnly, reload }: SectionProps) {
             type="number"
             min={0}
             step={100}
+            id="ap-household-income"
             placeholder={String(total)}
             value={income}
             disabled={readOnly}
             onChange={(e) => setIncome(e.target.value)}
+            aria-invalid={overLimit ? true : undefined}
           />
+          {overLimit && <span className="field-error" role="alert">{overLimitText('Your household income is', annual, limit)}</span>}
           <span className="muted small">
             Sum of the roster: PHP {total.toLocaleString()}. Leave blank to use it. Include pensions, remittances and
             regular support.
@@ -185,14 +210,7 @@ export function HouseholdSection({ data, readOnly, reload }: SectionProps) {
           <div className="stat-label">household members · PHP {Math.round(perCapita).toLocaleString()} per person</div>
         </div>
       </div>
-      {problems.length > 0 && (
-        <ul className="error-list mt">
-          {problems.map((p) => (
-            <li key={p}>{p}</li>
-          ))}
-        </ul>
-      )}
-      {!readOnly && <SaveBar state={save} onSave={onSave} />}
+      {!readOnly && <SaveBar state={save} onSave={onSave} watch={[members, income]} />}
     </section>
   )
 }

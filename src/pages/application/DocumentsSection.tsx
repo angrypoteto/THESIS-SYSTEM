@@ -1,8 +1,8 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { ACCEPT, extOf, formatBytes, isPhoto, prepareUpload, sha256Hex, toDrawable } from '../../lib/files'
 import { Icon } from '../../components/Icons'
 import { supabase } from '../../lib/supabase'
-import type { DocumentRow, DocumentType } from '../../lib/types'
+import { docNeeded, type DocumentRow, type DocumentType } from '../../lib/types'
 import type { SectionProps } from './ApplicationPage'
 
 const STATUS_TEXT: Record<DocumentRow['verification_status'], string> = {
@@ -18,8 +18,9 @@ const HINTS: Record<string, string> = {
   gwa_certificate: 'Incoming 1st year: your Grade 12 report card or certified copy of grades. Incoming 2nd year: your 1st and 2nd semester grades from 1st year college (or your IER). Must show your average.',
   barangay_indigency: 'Barangay residency or indigency certificate from your Mandaluyong barangay; must still be valid.',
   voter_certificate: "Your voter's ID or COMELEC certificate: name, precinct and barangay visible.",
-  voter_father: "Your father's voter's ID or COMELEC certificate. If he is deceased or absent, upload a note and staff will review.",
-  voter_mother: "Your mother's voter's ID or COMELEC certificate. If she is deceased or absent, upload a note and staff will review.",
+  voter_father: "Your father's voter's ID or COMELEC certificate. Not needed if your information sheet says he is deceased or not with the family.",
+  voter_mother: "Your mother's voter's ID or COMELEC certificate. Not needed if your information sheet says she is deceased or not with the family.",
+  voter_guardian: "Your guardian's voter's ID or COMELEC certificate: asked because neither parent is with the family. Name, precinct and barangay visible.",
   income_proof: '2025 ITR (annual income up to PHP 250,000), or an Affidavit of Non-Filing with the BIR certification.',
   medical_certificate: 'From a government or private physician, for the household member with an illness or disability.',
   photo_2x2: 'Two 2x2 ID pictures in one photo or scan, plain background.',
@@ -41,7 +42,6 @@ export function useDocReading(): string | null {
 }
 
 export function DocumentsSection({ data, readOnly, reload }: SectionProps) {
-  const anyIll = data.members.some((m) => m.has_illness)
   return (
     <section className="card">
       <h2>Documents</h2>
@@ -50,11 +50,11 @@ export function DocumentsSection({ data, readOnly, reload }: SectionProps) {
         Any phone photo works, iPhone photos included. Photos are reduced in size on your phone before upload. Unclear documents go to a staff member; they are never rejected automatically.
       </p>
       <div className="doc-list">
-        {data.docTypes.filter((t) => t.required_when !== 'member_ill' || anyIll).map((t) => (
+        {data.docTypes.filter((t) => t.stage <= (data.app.stage ?? 1) && docNeeded(t, data.app, data.members)).map((t) => (
           <DocCard
             key={t.code}
             yearLevel={data.applicant.year_level}
-            type={t.required_when === 'member_ill' && anyIll ? { ...t, required: true } : t}
+            type={t.required ? t : { ...t, required: true }}
             current={data.documents.find((d) => d.type_code === t.code) ?? null}
             appId={data.app.id}
             applicantId={data.app.applicant_id}
@@ -115,7 +115,7 @@ function docText(type: DocumentType, yearLevel: number | null | undefined): { na
 }
 
 /** What the upload check found (owner, Dec 2). */
-interface Notice { kind: string; looksLike: string | null; missing: string[]; mismatched: string[] }
+interface Notice { kind: string; looksLike: string | null; missing: string[]; mismatched: string[]; outcome: string }
 
 /** The details the check looks for, in words for the student (fields from ml/src/beneficiary_ml/documents.py). */
 const FIELD_WORDS: Record<string, string> = {
@@ -123,17 +123,35 @@ const FIELD_WORDS: Record<string, string> = {
   student_number: 'your student number', year_level: 'your year level', course: 'your course', school_year: 'the school year',
   gwa: 'your general average', barangay: 'the barangay', issue_date: 'the date it was issued', tin: 'the TIN',
   taxable_year: 'the tax year', gross_annual_income: 'the income', patient_name: "the patient's name", physician: "the doctor's name",
+  readable_writing: 'enough clear writing',
 }
 const KIND_WORDS: Record<string, string> = {
   cor: 'a Certificate of Registration (COR)', gwa_certificate: 'a grades document', barangay_indigency: 'a barangay certificate',
   voter: "a voter's ID or certificate", income_proof: 'an ITR or BIR document', medical_certificate: 'a medical certificate',
+  statement: 'a written statement', research_paper: 'a research paper or thesis', id_card: 'an ID card',
+  receipt: 'a receipt or proof of payment', birth_certificate: 'a birth, marriage or death certificate',
+  form: 'a blank or filled-in form', slides_or_notes: 'class notes, slides or a worksheet',
+}
+
+/** The notice from a check result: what kind of document it looks like, and which details were missing or differ. */
+function toNotice(kind: { verdict: string; looks_like: string | null } | null, missing: string[], mismatched: string[], outcome: string): Notice {
+  return {
+    outcome,
+    kind: kind?.verdict ?? 'match',
+    looksLike: kind?.looks_like ?? null,
+    missing: [...new Set(missing.map((f) => FIELD_WORDS[f]).filter(Boolean))],
+    mismatched: [...new Set(mismatched.map((f) => FIELD_WORDS[f]).filter(Boolean))],
+  }
 }
 
 /** The notice after an upload: fine, or what may be wrong. The student can always continue. */
 function UploadNotice({ notice, docName }: { notice: Notice; docName: string }) {
   const wrong = notice.kind !== 'match'
   if (!wrong && !notice.missing.length && !notice.mismatched.length) {
-    return <div className="small success">Checked: this looks like the right document.</div>
+    // nothing the student can fix, but the check still wants a person to look (e.g. an old date): say so plainly
+    return notice.outcome === 'pass'
+      ? <div className="small success">Checked: this looks like the right document.</div>
+      : <div className="small muted">Received. MESO staff will look at this file by hand.</div>
   }
   return (
     <div className="doubt upload-notice" role="alert">
@@ -174,6 +192,28 @@ export function DocCard(props: {
   const [readable, setReadable] = useState(false)
   const [reading, setReading] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
+  // the notice stays when the student leaves this part and comes back (owner, Dec 3): rebuilt from the saved check
+  // only while nobody at the office has decided on the file yet
+  const currentId = current && ['pending', 'pass', 'review'].includes(current.verification_status) ? current.id : null
+  useEffect(() => {
+    if (!currentId || type.code === 'photo_2x2') { setNotice(null); return }
+    let gone = false
+    void (async () => {
+      const [chk, flds] = await Promise.all([
+        supabase.from('document_checks').select('layers,outcome').eq('document_id', currentId).is('reviewer_decision', null)
+          .order('id', { ascending: false }).limit(1).maybeSingle(),
+        supabase.from('extracted_fields').select('field,value,matches_form').eq('document_id', currentId),
+      ])
+      if (gone || !chk.data) return   // not read yet: nothing to show
+      const kind = (chk.data.layers as { document_type?: { verdict: string; looks_like: string | null } } | null)?.document_type
+      const fields = (flds.data ?? []) as { field: string; value: string | null; matches_form: boolean | null }[]
+      setNotice((n) => n ?? toNotice(kind ?? null,
+        fields.filter((f) => f.value == null || f.value === '').map((f) => f.field),
+        fields.filter((f) => f.value != null && f.matches_form === false).map((f) => f.field),
+        (chk.data as { outcome?: string }).outcome ?? 'review'))
+    })()
+    return () => { gone = true }
+  }, [currentId, type.code])
   const [confirmRemove, setConfirmRemove] = useState(false)
   const readingOther = useDocReading()
   const blocked = readingOther !== null
@@ -251,12 +291,7 @@ export function DocCard(props: {
     }
     if (error || !data) return    // the reader is unavailable: staff still check the file
     const r = data as { outcome: string; document_type: { verdict: string; looks_like: string | null } | null; missing: string[]; mismatched: string[] }
-    setNotice({
-      kind: r.document_type?.verdict ?? 'match',
-      looksLike: r.document_type?.looks_like ?? null,
-      missing: [...new Set(r.missing.map((f) => FIELD_WORDS[f]).filter(Boolean))],
-      mismatched: [...new Set(r.mismatched.map((f) => FIELD_WORDS[f]).filter(Boolean))],
-    })
+    setNotice(toNotice(r.document_type, r.missing, r.mismatched, r.outcome))
     await reload()
   }
 

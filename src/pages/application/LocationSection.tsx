@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet'
 import { supabase } from '../../lib/supabase'
 import type { SectionProps } from './ApplicationPage'
-import { SaveBar, useSave } from './SaveBar'
+import { SaveBar, useSave, useStepProblem } from './SaveBar'
 
 // Leaflet's default icon prefixes an auto-detected image path onto these URLs, which breaks
 // bundled assets (the marker 404s). An explicit icon uses the imported URLs as they are.
@@ -36,8 +36,10 @@ export function LocationSection({ data, readOnly, reload }: SectionProps) {
   const [pin, setPin] = useState<[number, number] | null>(a.home_lat != null && a.home_lng != null ? [a.home_lat, a.home_lng] : null)
   const save = useSave()
 
+  useStepProblem('location', pin ? null : { text: 'Tap the map to place the pin on your home.', field: 'ap-map' })
+
   async function onSave() {
-    if (!pin) return save.fail('Tap the map to place the pin on your home.')
+    if (!pin) return   // nothing to save yet; the Continue button says what is missing
     await save.run(async () => {
       const { error } = await supabase
         .from('applicants')
@@ -69,7 +71,7 @@ export function LocationSection({ data, readOnly, reload }: SectionProps) {
           Use my current location
         </button>
       )}
-      <div className="map">
+      <div className="map" id="ap-map">
         <MapContainer center={pin ?? PARANAQUE} zoom={pin ? 17 : 14} scrollWheelZoom style={{ height: '100%', width: '100%' }}>
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -94,7 +96,7 @@ export function LocationSection({ data, readOnly, reload }: SectionProps) {
       <p className="muted small">
         {pin ? `Pinned at ${pin[0].toFixed(5)}, ${pin[1].toFixed(5)}. Drag the pin to adjust.` : 'No pin yet.'}
       </p>
-      {!readOnly && <SaveBar state={save} onSave={onSave} label="Save location" />}
+      {!readOnly && <SaveBar state={save} onSave={onSave} watch={pin} />}
     </section>
   )
 }
