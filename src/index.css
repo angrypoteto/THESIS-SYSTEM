@@ -168,6 +168,8 @@ code, .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size:
 }
 .button[aria-busy="true"], .btn[aria-busy="true"] { cursor: progress; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.reading-now { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink); font-weight: 600; }
+.reading-now .spinner { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--brand, currentColor); border-right-color: transparent; animation: spin 0.7s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .button[aria-busy="true"]::before, .btn[aria-busy="true"]::before { animation-duration: 2.4s; } }
 .busy-note { margin: 8px 0 0; }
 .button:hover, .btn:hover { background: var(--blue-dark); color: #fff; }
