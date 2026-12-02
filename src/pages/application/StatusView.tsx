@@ -208,7 +208,7 @@ export function StatusView({ data, reload }: { data: AppData; reload: () => Prom
           <p style={{ marginTop: 0 }}>Upload the document again below, then send your application back for checking. The rest of your application stays as you submitted it.</p>
           <div className="doc-list">
             {docTypes.filter((t) => documents.some((d) => d.type_code === t.code && d.verification_status === 'rejected')).map((t) => (
-              <DocCard key={t.code} type={t} current={documents.find((d) => d.type_code === t.code) ?? null}
+              <DocCard key={t.code} type={t} yearLevel={data.applicant.year_level} current={documents.find((d) => d.type_code === t.code) ?? null}
                 appId={app.id} applicantId={app.applicant_id} readOnly={false} reload={reload} />
             ))}
           </div>
