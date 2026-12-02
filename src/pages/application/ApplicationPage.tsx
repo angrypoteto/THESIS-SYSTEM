@@ -15,6 +15,10 @@ import { InfoSheetSection } from './InfoSheetSection'
 import { StatusView } from './StatusView'
 import { SubmitSection } from './SubmitSection'
 
+/** Shown before Step 1 and during it (client, Dec 2): a good exam result or reaching Step 2 is not a slot. */
+const NO_GUARANTEE =
+  'Passing the qualifying exam or reaching Step 2 does not guarantee you a scholarship slot. Slots are limited. The final list of scholars depends on the ranking of all qualified applicants, complete Step 2 requirements and the interview at Mandaluyong City Hall.'
+
 export interface AppData {
   cycle: ProgramCycle
   app: Application
@@ -61,6 +65,8 @@ export function ApplicationPage() {
   const [data, setData] = useState<AppData | null>(null)
   const [step, setStep] = useState<StepKey>('school')
   const [needDone, setNeedDone] = useState(false)
+  const [understood, setUnderstood] = useState(false)
+  const [triedStart, setTriedStart] = useState(false)
   // the profile must be complete before the application opens (owner, Nov 24)
   const [missing, setMissing] = useState<string[] | null>(null)
   useEffect(() => {
@@ -131,6 +137,8 @@ export function ApplicationPage() {
 
   async function start() {
     if (!profile || !cycle) return
+    // the student must confirm the "no guaranteed slot" reminder first (client, Dec 2); the box turns red if not
+    if (!understood) return setTriedStart(true)
     const { error } = await supabase.from('applications').insert({ applicant_id: profile.id, cycle_id: cycle.id })
     if (error) setError(error.message)
     else {
@@ -175,6 +183,16 @@ export function ApplicationPage() {
             <p className="muted">
               You can save each part and come back later. Nothing is sent to the office until you press Submit on the last step.
             </p>
+            <div className="banner warn no-guarantee" role="note">
+              <strong>Important reminder before you apply</strong>
+              <p>{NO_GUARANTEE}</p>
+              <label className="check" style={triedStart && !understood ? { color: 'var(--error)' } : undefined}>
+                <input type="checkbox" checked={understood} aria-invalid={triedStart && !understood}
+                  onChange={(e) => setUnderstood(e.target.checked)} />
+                <span>I understand that passing the exam or reaching Step 2 does not guarantee me a scholarship slot.</span>
+              </label>
+              {triedStart && !understood && <p className="error small" role="alert" style={{ margin: '6px 0 0' }}>Tick the box above to confirm you have read this reminder.</p>}
+            </div>
             <button className="button" onClick={start}>
               Start my application
             </button>
@@ -246,7 +264,9 @@ export function ApplicationPage() {
           <Link to="/profile">Update your profile</Link>
         </p>
       )}
-      {stage === 2 && <p className="banner info">You qualified to proceed{data.app.applicant_no ? ` (Applicant ID ${data.app.applicant_no})` : ''}. Complete your household, income, living conditions and the step 2 documents.</p>}
+      {stage === 1 && <p className="banner warn no-guarantee" role="note"><strong>Reminder:</strong> {NO_GUARANTEE}</p>}
+      {stage === 2 && <p className="banner info">You qualified to proceed{data.app.applicant_no ? ` (Applicant ID ${data.app.applicant_no})` : ''}. Complete your household, income, living conditions and the step 2 documents.
+        {' '}<strong>Reaching Step 2 does not guarantee a scholarship slot:</strong> slots are limited, and the final list depends on the ranking, the Step 2 requirements and the interview.</p>}
       {readOnly && <p className="banner warn">{stage === 1 ? 'The application period is closed' : 'The step 2 deadline has passed'}; this draft can no longer be edited.</p>}
       <div className="form-layout">
         <nav className="step-list" aria-label="Application steps">
