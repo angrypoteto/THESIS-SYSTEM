@@ -6,6 +6,12 @@ import { supabase } from '../../lib/supabase'
 import { labelDoc } from '../../lib/staff'
 import { DOCX_TYPE } from '../../lib/files'
 
+/** What the document-type check thinks a file is (ml/src/beneficiary_ml/identify.py kinds). */
+const LOOKS: Record<string, string> = {
+  cor: 'a Certificate of Registration (COR)', gwa_certificate: 'a grades document', barangay_indigency: 'a barangay certificate',
+  voter: "a voter's ID or certificate", income_proof: 'an ITR or BIR document', medical_certificate: 'a medical certificate',
+}
+
 interface DocRow {
   id: string
   type_code: string
@@ -32,7 +38,7 @@ interface DocRow {
     } | null
   } | null
 }
-interface Check { id: number; reviewer_decision: string | null; reviewer_note: string | null; reviewed_at: string | null; outcome: string; risk_score: number | null; reasons: string[]; layers: { forensics?: { tamper_prob: number | null; threshold: number | null } } | null }
+interface Check { id: number; reviewer_decision: string | null; reviewer_note: string | null; reviewed_at: string | null; outcome: string; risk_score: number | null; reasons: string[]; layers: { forensics?: { tamper_prob: number | null; threshold: number | null }; document_type?: { verdict: string; looks_like: string | null } } | null }
 interface ReadField { field: string; value: string | null; confidence: number | null; matches_form: boolean | null }
 
 const FIELD_LABEL: Record<string, string> = {
@@ -143,6 +149,15 @@ export function DocumentCheck() {
     ['Registered voter (declared)', doc.applications?.is_registered_voter ? 'Yes' : 'No'],
   ]
   const decided = doc.verification_status === 'accepted' || doc.verification_status === 'rejected'
+  // the OCR check also asks whether this is the kind of document asked for (owner, Dec 2): a warning, never a refusal
+  const kind = checks.find((c) => !c.reviewer_decision)?.layers?.document_type
+  const typeWarning = !kind || kind.verdict === 'match' ? null
+    : kind.verdict === 'unreadable'
+      ? { title: 'Almost no text could be read.', text: 'This file may not be a document at all. Check it by eye before deciding.' }
+      : { title: 'This may not be the right document.',
+          text: kind.looks_like
+            ? `It looks like ${LOOKS[kind.looks_like] ?? 'a different document'}, not the ${labelDoc(doc.type_code)} asked for here. Check it before accepting.`
+            : `It does not look like the ${labelDoc(doc.type_code)} asked for here. Check it before accepting.` }
 
   return (
     <>
@@ -170,6 +185,11 @@ export function DocumentCheck() {
         </section>
 
         <aside className="side">
+          {typeWarning && (
+            <div className="banner warn" role="alert" style={{ marginBottom: 18 }}>
+              <strong>{typeWarning.title}</strong> {typeWarning.text}
+            </div>
+          )}
           <section className="card" aria-labelledby="exp">
             <h2 id="exp">It should say</h2>
             <dl className="facts">{expected.map(([k, v]) => (<Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>))}</dl>

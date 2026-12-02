@@ -39,6 +39,7 @@ export function DocumentsSection({ data, readOnly, reload }: SectionProps) {
         {data.docTypes.filter((t) => t.required_when !== 'member_ill' || anyIll).map((t) => (
           <DocCard
             key={t.code}
+            yearLevel={data.applicant.year_level}
             type={t.required_when === 'member_ill' && anyIll ? { ...t, required: true } : t}
             current={data.documents.find((d) => d.type_code === t.code) ?? null}
             appId={data.app.id}
@@ -85,6 +86,20 @@ async function readability(file: File): Promise<string | null> {
   }
 }
 
+/**
+ * The name and hint of a document slot. The grades slot asks only for the document that fits the student's year level
+ * from the profile (owner, Dec 2): incoming 1st year = Grade 12 report card, incoming 2nd year = 1st-year college grades.
+ */
+function docText(type: DocumentType, yearLevel: number | null | undefined): { name: string; hint: string | undefined } {
+  if (type.code === 'gwa_certificate' && Number(yearLevel) === 1) {
+    return { name: 'Grade 12 report card (Form 138)', hint: 'Your Grade 12 report card or a certified copy of your Grade 12 grades. Must show your general average.' }
+  }
+  if (type.code === 'gwa_certificate' && Number(yearLevel) === 2) {
+    return { name: '1st-year college grades / IER', hint: 'Your 1st and 2nd semester grades from 1st year college, or your IER (Individual Evaluation Report). Must show your average.' }
+  }
+  return { name: type.name, hint: HINTS[type.code] }
+}
+
 export function DocCard(props: {
   type: DocumentType
   current: DocumentRow | null
@@ -92,8 +107,11 @@ export function DocCard(props: {
   applicantId: string
   readOnly: boolean
   reload: () => Promise<void>
+  /** the applicant's year level from the profile: picks which grades document is asked for */
+  yearLevel?: number | null
 }) {
   const { type, current, appId, applicantId, readOnly, reload } = props
+  const text = docText(type, props.yearLevel)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [doubt, setDoubt] = useState<{ file: File; reason: string } | null>(null)
@@ -156,8 +174,8 @@ export function DocCard(props: {
   return (
     <div className={`doc-card ${current ? 'has-doc' : ''}`}>
       <div>
-        <strong>{type.name}</strong> {type.required ? <span className="pill small">required</span> : <span className="muted small">optional</span>}
-        <div className="muted small">{HINTS[type.code]}</div>
+        <strong>{text.name}</strong> {type.required ? <span className="pill small">required</span> : <span className="muted small">optional</span>}
+        <div className="muted small">{text.hint}</div>
         {current && (
           <div className="small">
             <span className={`status-dot ${current.verification_status}`} /> {STATUS_TEXT[current.verification_status]} ·{' '}
