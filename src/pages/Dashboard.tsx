@@ -57,7 +57,7 @@ function ApplicantHome() {
   const [cycle, setCycle] = useState<ProgramCycle | null>(null)
   const [notes, setNotes] = useState<Note[]>([])
   const [step2Docs, setStep2Docs] = useState<DocumentType[]>([])
-  const [interview, setInterview] = useState<{ slot_start: string; location: string | null } | null>(null)
+  const [interview, setInterview] = useState<{ slot_start: string; slot_end: string; location: string | null; status: string } | null>(null)
   const [loaded, setLoaded] = useState(false)
   const userId = profile?.id
 
@@ -82,11 +82,11 @@ function ApplicantHome() {
         if (row?.stage === 2) {
           const [d, iv] = await Promise.all([
             supabase.from('document_types').select('code,name,required,stage,required_when').eq('stage', 2).order('required', { ascending: false }),
-            supabase.from('interviews').select('slot_start,location,status').eq('application_id', row.id).eq('status', 'scheduled').order('slot_start').limit(1),
+            supabase.from('interviews').select('slot_start,slot_end,location,status').eq('application_id', row.id).neq('status', 'cancelled').order('slot_start', { ascending: false }).limit(1),
           ])
           if (live) {
             setStep2Docs((d.data as DocumentType[]) ?? [])
-            setInterview((iv.data?.[0] as { slot_start: string; location: string | null }) ?? null)
+            setInterview((iv.data?.[0] as { slot_start: string; slot_end: string; location: string | null; status: string }) ?? null)
           }
         }
       }
@@ -117,7 +117,9 @@ function ApplicantHome() {
     if (app?.stage === 2 && app.status === 'draft') return { title: 'Complete step 2', text: 'You passed the qualifying exam. Add your household, income and living conditions, and upload the step 2 requirements. Reminder: reaching Step 2 does not guarantee a scholarship slot.', when: cycle?.step2_closes_at ?? undefined, to: '/app/application', cta: 'Continue to step 2' }
     if (s === 'exam_eligible' && cycle?.exam_at) return { title: 'Take the qualifying exam', text: app?.exam_room ? 'You are cleared for the exam. Go to your room and come on time.' : 'You are cleared for the exam. Your room will be sent to your email and to Messages once RTU assigns it.', when: cycle.exam_at, where: [app?.exam_room ? `Room ${app.exam_room.replace(/^room\s*/i, '')}` : null, cycle.exam_venue ?? 'Rizal Technological University'].filter(Boolean).join(', '), bring: 'Your RTU ID and a pencil', calendar: ['CMCS qualifying exam', cycle.exam_at, 180, [app?.exam_room, cycle.exam_venue ?? 'RTU'].filter(Boolean).join(', ')] }
     if (s === 'exam_eligible') return { tone: 'calm', title: 'You are cleared for the qualifying exam', text: 'The exam schedule will be sent to your email and to Messages here in the portal.' }
-    if (s === 'eligible' && interview) return { title: 'Go to your interview', text: 'Bring the original copies of your step 2 documents.', when: interview.slot_start, where: interview.location ?? 'Mandaluyong City Hall', calendar: ['CMCS scholarship interview', interview.slot_start, 30, interview.location ?? 'Mandaluyong City Hall'] }
+    if (s === 'eligible' && interview?.status === 'scheduled') return { title: 'Go to your interview', text: 'Come within your interview time and bring the original copies of your step 2 documents.', when: interview.slot_start, where: interview.location ?? 'Mandaluyong City Hall', calendar: ['CMCS scholarship interview', interview.slot_start, Math.max(30, Math.round((new Date(interview.slot_end).getTime() - new Date(interview.slot_start).getTime()) / 60000)), interview.location ?? 'Mandaluyong City Hall'] }
+    // missed it (owner, Dec 3): point to the make-up dates
+    if (s === 'eligible' && interview?.status === 'no_show') return { title: 'You missed your interview', text: cycle?.interview_makeup ? `You can still be interviewed: ${cycle.interview_makeup.replace(/\s*\n\s*/g, ' · ')}${cycle.interview_cutoff_at ? ` (until ${new Date(cycle.interview_cutoff_at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })})` : ''}.` : 'The office will send you a new schedule by email and in Messages.' }
     if (s === 'eligible') return { tone: 'calm', title: 'Your interview comes next', text: 'The office schedules it and sends the date, time and place to your email and to Messages here in the portal.' }
     if (['submitted', 'under_review'].includes(s)) return { tone: 'calm', title: 'The office is checking your documents', text: 'Usually 1 to 3 working days. You get a notice in Messages here in the portal when they are done. If you are cleared for the exam, or a document needs a clearer copy, it is also sent to your email.' }
     if (s === 'ranked') return { tone: 'calm', title: 'The final selection is being made', text: 'Your result will appear here and in Messages in the portal.' }

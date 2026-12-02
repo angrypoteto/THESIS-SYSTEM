@@ -18,7 +18,8 @@ interface Interview {
   slot_start: string
   slot_end: string
   location: string | null
-  status: 'scheduled' | 'done' | 'no_show' | 'cancelled'
+  status: 'scheduled' | 'done' | 'no_show' | 'cancelled' | 'forfeited'
+  batch_id?: number | null
 }
 
 interface Result {
@@ -103,11 +104,14 @@ export function StatusView({ data, reload }: { data: AppData; reload: () => Prom
       .then(({ data }) => setResult(data as Result | null))
     supabase
       .from('interviews')
-      .select('slot_start,slot_end,location,status')
+      .select('slot_start,slot_end,location,status,batch_id')
       .eq('application_id', app.id)
-      .eq('status', 'scheduled')
+      .neq('status', 'cancelled')
+      .order('slot_start', { ascending: false })
+      .limit(1)
       .maybeSingle()
-      .then(({ data }) => setInterview(data as Interview | null))
+      // the latest one: a scheduled slot, or a missed one (then the make-up dates are shown, owner Dec 3)
+      .then(({ data }) => setInterview(data && ['scheduled', 'no_show'].includes((data as Interview).status) ? (data as Interview) : null))
     // the reason recorded with the latest decision (applicants can read their own)
     supabase
       .from('evaluations')
@@ -175,7 +179,30 @@ export function StatusView({ data, reload }: { data: AppData; reload: () => Prom
         </p>
       )}
 
-      {interview && (
+      {interview?.status === 'no_show' && (
+        <section className="card" aria-labelledby="iv-missed">
+          <h2 id="iv-missed">You missed your interview</h2>
+          <p style={{ marginTop: 0 }}>
+            Your interview was on {new Date(interview.slot_start).toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric' })},{' '}
+            {new Date(interview.slot_start).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} to {new Date(interview.slot_end).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}.
+          </p>
+          {cycle.interview_makeup ? (
+            <>
+              <p style={{ marginBottom: 4 }}>You can still be interviewed on these dates:</p>
+              <p style={{ whiteSpace: 'pre-line', marginTop: 0 }}><b>{cycle.interview_makeup}</b></p>
+            </>
+          ) : <p>The office will send you a new schedule by email and in Messages.</p>}
+          {cycle.interview_cutoff_at && (
+            <p className="small">
+              Late interviews are accepted until <b>{new Date(cycle.interview_cutoff_at).toLocaleString('en-PH', { dateStyle: 'long', timeStyle: 'short' })}</b>.
+              After that, the office decides without your interview.
+            </p>
+          )}
+          <p className="small muted" style={{ marginBottom: 0 }}>Bring a valid ID and the original copies of the documents you uploaded.</p>
+        </section>
+      )}
+
+      {interview?.status === 'scheduled' && (
         <section className="card" aria-labelledby="iv">
           <h2 id="iv">Your interview</h2>
           <dl className="facts">
@@ -184,6 +211,7 @@ export function StatusView({ data, reload }: { data: AppData; reload: () => Prom
             <dt>Venue</dt><dd>{interview.location ?? 'Mandaluyong Educational Service Office'}</dd>
           </dl>
           <p className="small muted" style={{ marginBottom: 0 }}>
+            {interview.batch_id != null && <>Come any time within this time; applicants are interviewed one at a time in the order they arrive. </>}
             Bring a valid ID and the original copies of the documents you uploaded. You also got this by email, and a reminder
             comes the day before. If you cannot attend, contact the office as soon as possible.
           </p>

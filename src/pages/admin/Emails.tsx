@@ -12,6 +12,7 @@ const TOPICS: [string, string, string][] = [
   ['exam_not_passed', 'Did not pass / absent', 'Did not qualify to proceed, or did not take the exam.'],
   ['interview', 'Interview schedule', 'Scheduled, moved or cancelled.'],
   ['interview_reminder', 'Interview reminder', 'The day before the interview.'],
+  ['interview_missed', 'Missed interview', 'When an applicant is marked No show: the make-up dates and the cut-off.'],
   ['decision_approved', 'Selected (approved)', 'Final result: selected as a scholar (also a waitlisted applicant moved up).'],
   ['decision_waitlisted', 'Waitlisted', 'Final result: on the waitlist, with the position.'],
   ['decision_not_selected', 'Not selected', 'Final result: not selected.'],
