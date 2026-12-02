@@ -8,7 +8,7 @@ import type { SectionProps } from './ApplicationPage'
 const STATUS_TEXT: Record<DocumentRow['verification_status'], string> = {
   pending: 'Uploaded – waiting for checking',
   pass: 'Checked – OK',
-  review: 'Needs staff review',
+  review: 'Will be checked by hand by MESO staff',
   accepted: 'Accepted by staff',
   rejected: 'Rejected – please upload a clearer or correct copy',
 }
@@ -100,6 +100,48 @@ function docText(type: DocumentType, yearLevel: number | null | undefined): { na
   return { name: type.name, hint: HINTS[type.code] }
 }
 
+/** What the upload check found (owner, Dec 2). */
+interface Notice { kind: string; looksLike: string | null; missing: string[]; mismatched: string[] }
+
+/** The details the check looks for, in words for the student (fields from ml/src/beneficiary_ml/documents.py). */
+const FIELD_WORDS: Record<string, string> = {
+  student_name: 'your name', resident_name: 'your name', name: 'the name', school: 'the school (RTU)',
+  student_number: 'your student number', year_level: 'your year level', course: 'your course', school_year: 'the school year',
+  gwa: 'your general average', barangay: 'the barangay', issue_date: 'the date it was issued', tin: 'the TIN',
+  taxable_year: 'the tax year', gross_annual_income: 'the income', patient_name: "the patient's name", physician: "the doctor's name",
+}
+const KIND_WORDS: Record<string, string> = {
+  cor: 'a Certificate of Registration (COR)', gwa_certificate: 'a grades document', barangay_indigency: 'a barangay certificate',
+  voter: "a voter's ID or certificate", income_proof: 'an ITR or BIR document', medical_certificate: 'a medical certificate',
+}
+
+/** The notice after an upload: fine, or what may be wrong. The student can always continue. */
+function UploadNotice({ notice, docName }: { notice: Notice; docName: string }) {
+  const wrong = notice.kind !== 'match'
+  if (!wrong && !notice.missing.length && !notice.mismatched.length) {
+    return <div className="small success">Checked: this looks like the right document.</div>
+  }
+  return (
+    <div className="doubt upload-notice" role="alert">
+      <b>Please check this file.</b>
+      <ul>
+        {notice.kind === 'unreadable' && <li>We could hardly read any text in it.</li>}
+        {notice.kind === 'wrong_type' && (
+          <li>{notice.looksLike ? `It looks like ${KIND_WORDS[notice.looksLike] ?? 'a different document'}, not the ${docName}.` : `It does not look like the ${docName}.`}</li>
+        )}
+        {notice.kind !== 'unreadable' && notice.missing.length > 0 && <li>We could not find {list(notice.missing)} on it.</li>}
+        {notice.mismatched.length > 0 && <li>{cap(list(notice.mismatched))} on it {notice.mismatched.length === 1 ? 'does' : 'do'} not match what you entered.</li>}
+      </ul>
+      <span>
+        You can still continue. If this is the right document, keep it: MESO staff will check it by hand, so your application
+        may take longer. To avoid the delay, upload a clearer or the correct file with <b>Replace</b>.
+      </span>
+    </div>
+  )
+}
+const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1)
+
 export function DocCard(props: {
   type: DocumentType
   current: DocumentRow | null
@@ -116,6 +158,8 @@ export function DocCard(props: {
   const [error, setError] = useState<string | null>(null)
   const [doubt, setDoubt] = useState<{ file: File; reason: string } | null>(null)
   const [readable, setReadable] = useState(false)
+  const [reading, setReading] = useState(false)
+  const [notice, setNotice] = useState<Notice | null>(null)
 
   async function pick(file: File) {
     setError(null)
@@ -151,17 +195,38 @@ export function DocCard(props: {
         .select('id')
         .single()
       if (ins.error) throw ins.error
+      setNotice(null)
       if (current) {
         // keep the old row for the audit trail, but it no longer counts
         const old = await supabase.from('documents').update({ is_current: false }).eq('id', current.id)
         if (old.error) throw old.error
       }
       await reload()
+      if (type.code !== 'photo_2x2') void readNow(ins.data.id)
     } catch (e) {
       setError((e as { message?: string }).message ?? 'Upload failed. Try again.')
     } finally {
       setBusy(false)
     }
+  }
+
+  /**
+   * Read the document right after upload (owner, Dec 2): is it the right document, and are the needed details on it?
+   * Only a notice: the file is kept and the student can continue; a doubtful file is checked by hand by MESO.
+   */
+  async function readNow(documentId: string) {
+    setReading(true)
+    const { data, error } = await supabase.functions.invoke('doc-check', { body: { document_id: documentId } })
+    setReading(false)
+    if (error || !data) return    // the reader is unavailable: staff still check the file
+    const r = data as { outcome: string; document_type: { verdict: string; looks_like: string | null } | null; missing: string[]; mismatched: string[] }
+    setNotice({
+      kind: r.document_type?.verdict ?? 'match',
+      looksLike: r.document_type?.looks_like ?? null,
+      missing: [...new Set(r.missing.map((f) => FIELD_WORDS[f]).filter(Boolean))],
+      mismatched: [...new Set(r.mismatched.map((f) => FIELD_WORDS[f]).filter(Boolean))],
+    })
+    await reload()
   }
 
   async function view() {
@@ -185,7 +250,9 @@ export function DocCard(props: {
             </button>
           </div>
         )}
-        {readable && !error && <div className="small success">Looks readable. Uploaded.</div>}
+        {reading && <div className="small muted" role="status">Reading your document to check it. This can take up to a minute; you can keep going.</div>}
+        {notice && <UploadNotice notice={notice} docName={text.name} />}
+        {readable && !error && !notice && !reading && <div className="small success">Looks readable. Uploaded.</div>}
         {doubt && (
           <div className="doubt" role="alert">
             <b>{doubt.reason}</b> Take it again in good light, with the whole page flat and in focus.

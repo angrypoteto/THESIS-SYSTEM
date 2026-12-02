@@ -992,6 +992,8 @@ label.inline select { width: auto; }
 .form > .group-title:first-child { border-top: 0; padding-top: 0; margin-top: 6px; }
 .doc-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .doubt { margin-top: 8px; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 10px 12px; font-size: 14px; color: #5C2A06; }
+.upload-notice ul { margin: 6px 0; padding-left: 18px; }
+.upload-notice li { margin: 2px 0; }
 /* document check: the decision box scrolls with the page, not sticky (client, Nov 25) */
 .staff-main .split > .side:has(.decision-dock) { position: static; }
 .tab-hidden { display: none !important; }
