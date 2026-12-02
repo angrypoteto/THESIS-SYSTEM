@@ -160,6 +160,7 @@ export function DocCard(props: {
   const [readable, setReadable] = useState(false)
   const [reading, setReading] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState(false)
 
   async function pick(file: File) {
     setError(null)
@@ -229,6 +230,20 @@ export function DocCard(props: {
     await reload()
   }
 
+  /** Take the file off the application (owner, Dec 2). Like Replace, the row is kept for the audit trail but no longer counts. */
+  async function remove() {
+    if (!current) return
+    setBusy(true)
+    setError(null)
+    const { error: e } = await supabase.from('documents').update({ is_current: false }).eq('id', current.id)
+    setBusy(false)
+    setConfirmRemove(false)
+    if (e) { setError('Could not remove the file. Try again.'); return }
+    setNotice(null)
+    setReadable(false)
+    await reload()
+  }
+
   async function view() {
     if (!current) return
     const { data, error } = await supabase.storage.from('documents').createSignedUrl(current.storage_path, 60)
@@ -284,6 +299,20 @@ export function DocCard(props: {
               }}
             />
           </label>
+          {current && (
+            <button type="button" className="button small btn-danger-outline" disabled={busy} onClick={() => setConfirmRemove(true)}>
+              Remove
+            </button>
+          )}
+        </div>
+      )}
+      {confirmRemove && current && (
+        <div className="doubt remove-confirm" role="alertdialog" aria-label="Remove this file?">
+          <b>Remove this file?</b> It will no longer be part of your application, and you will need to upload this document again.
+          <div className="remove-actions">
+            <button type="button" className="button small btn-danger-outline" onClick={remove} disabled={busy}>{busy ? 'Removing…' : 'Yes, remove it'}</button>
+            <button type="button" className="button ghost small" onClick={() => setConfirmRemove(false)} disabled={busy}>Keep it</button>
+          </div>
         </div>
       )}
     </div>
