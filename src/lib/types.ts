@@ -30,6 +30,9 @@ export interface ProgramCycle {
   exam_finalized_at: string | null
   exam_results_final_at: string | null
   selection_finalized_at: string | null
+  /** make-up interview dates written by staff, and the cut-off for late interviews (Dec 3) */
+  interview_makeup?: string | null
+  interview_cutoff_at?: string | null
   status: 'draft' | 'open' | 'closed' | 'ranked' | 'finalized'
 }
 

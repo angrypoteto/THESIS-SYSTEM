@@ -28,7 +28,7 @@ const GATE: Record<string, string> = {
   residency: 'Mandaluyong resident', year_level: 'year level', voter_registration: 'registered voter', enrollment: 'enrolled at RTU',
   grades: 'GWA cut-off', documents: 'documents verified', no_duplicate_benefit: 'no other scholarship',
 }
-const IV: Record<string, string> = { scheduled: 'scheduled', done: 'passed', no_show: 'no show', cancelled: 'cancelled', forfeited: 'did not pass' }
+const IV: Record<string, string> = { scheduled: 'scheduled', done: 'passed', no_show: 'no show (emailed the make-up dates)', cancelled: 'cancelled', forfeited: 'did not pass', late_done: 'passed (late, before the cut-off)' }
 
 const words = (v: unknown) => String(v).replaceAll('_', ' ')
 function val(k: string, v: unknown): string {
@@ -93,6 +93,10 @@ export function describe(r: LogRow, n: Names): { text: string; sub?: string } {
       return { text: `${r.action === 'selection.auto' ? 'Made the final selection automatically' : 'Finalized the selection'} for ${cycle}`,
         sub: Object.entries(p).filter(([k]) => k !== 'step2_closed').map(([k, v]) => `${words(k)}: ${v}`).join(' · ') }
     case 'interview.schedule': return { text: `Scheduled the interview${forWho}`, sub: p.slot_start ? val('slot_start', p.slot_start) : undefined }
+    case 'interview.batches': return { text: `Scheduled ${p.applicants} interviews in ${p.batches} batches for ${cycle}`, sub: `${p.batch_size} per batch · ${p.order === 'name' ? 'alphabetical' : 'by rank'}` }
+    case 'interview.batch_moved': return { text: `Moved interview batch ${p.label ?? ''} for ${cycle}`, sub: `${val('to', p.to)} · ${p.applicants} applicant${p.applicants === 1 ? '' : 's'} emailed` }
+    case 'interview.followup': return { text: `Set the make-up interview dates for ${cycle}`, sub: p.cutoff ? `cut-off ${val('cutoff', p.cutoff)}` : 'no cut-off' }
+    case 'interview.missed_emailed': return { text: `Emailed the make-up dates to ${p.sent} applicants who missed their interview`, sub: cycle ?? undefined }
     case 'interview.forfeit': return { text: `Marked${of} as did not pass the interview`, sub: reason }
     case 'waitlist.promote': return { text: `Approved ${who ?? 'the next applicant'} from the waitlist`, sub: reason }
     case 'ml.feedback': return { text: `Gave a need judgement${forWho}: ${words(p.need ?? p.staff_need ?? '—')}`, sub: (p.note as string) ?? undefined }
