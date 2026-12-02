@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { ACCEPT, extOf, formatBytes, isPhoto, prepareUpload, sha256Hex, toDrawable } from '../../lib/files'
 import { Icon } from '../../components/Icons'
 import { supabase } from '../../lib/supabase'
@@ -24,6 +24,20 @@ const HINTS: Record<string, string> = {
   medical_certificate: 'From a government or private physician, for the household member with an illness or disability.',
   photo_2x2: 'Two 2x2 ID pictures in one photo or scan, plain background.',
   statement: 'In your own handwriting, on a separate sheet: why the office should consider you as a scholar / grantee. Take a clear photo of the whole page.',
+}
+
+/**
+ * Which document is being read right now (owner, Dec 2: while a file is read, the student cannot move on to another
+ * document or step). Shared by every card and by the step buttons on ApplicationPage.
+ */
+let readingName: string | null = null
+const listeners = new Set<() => void>()
+function setReadingName(name: string | null) {
+  readingName = name
+  listeners.forEach((l) => l())
+}
+export function useDocReading(): string | null {
+  return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => readingName)
 }
 
 export function DocumentsSection({ data, readOnly, reload }: SectionProps) {
@@ -161,6 +175,13 @@ export function DocCard(props: {
   const [reading, setReading] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const readingOther = useDocReading()
+  const blocked = readingOther !== null
+  const [blockedMsg, setBlockedMsg] = useState(false)
+  /** stops the file picker opening while another document is still being read */
+  const guard = (e: { preventDefault: () => void }) => {
+    if (blocked) { e.preventDefault(); setBlockedMsg(true) } else setBlockedMsg(false)
+  }
 
   async function pick(file: File) {
     setError(null)
@@ -217,8 +238,17 @@ export function DocCard(props: {
    */
   async function readNow(documentId: string) {
     setReading(true)
-    const { data, error } = await supabase.functions.invoke('doc-check', { body: { document_id: documentId } })
-    setReading(false)
+    setReadingName(text.name)
+    let data: unknown = null
+    let error: unknown = null
+    try {
+      ({ data, error } = await supabase.functions.invoke('doc-check', { body: { document_id: documentId } }))
+    } catch (e) {
+      error = e
+    } finally {
+      setReading(false)
+      setReadingName(null)    // always unlocks, even if the check fails
+    }
     if (error || !data) return    // the reader is unavailable: staff still check the file
     const r = data as { outcome: string; document_type: { verdict: string; looks_like: string | null } | null; missing: string[]; mismatched: string[] }
     setNotice({
@@ -265,7 +295,8 @@ export function DocCard(props: {
             </button>
           </div>
         )}
-        {reading && <div className="small muted" role="status">Reading your document to check it. This can take up to a minute; you can keep going.</div>}
+        {reading && <div className="small reading-now" role="status"><span className="spinner" aria-hidden="true" /> Reading your document to check it. This can take up to a minute. Please wait here until it is done.</div>}
+        {blockedMsg && blocked && <div className="error small" role="alert">Wait until the {readingOther} has been read, then upload this one.</div>}
         {notice && <UploadNotice notice={notice} docName={text.name} />}
         {readable && !error && !notice && !reading && <div className="small success">Looks readable. Uploaded.</div>}
         {doubt && (
@@ -281,12 +312,12 @@ export function DocCard(props: {
       {!readOnly && (
         <div className="doc-actions">
           {/* phones: opens the back camera directly */}
-          <label className="button ghost small file-button mobile-only">
+          <label className="button ghost small file-button mobile-only" onClick={guard}>
             <Icon name="camera" size={18} /> Take a photo
             <input type="file" accept="image/*" capture="environment" disabled={busy}
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) pick(f) }} />
           </label>
-          <label className={`button ${current ? 'ghost' : ''} small file-button`}>
+          <label className={`button ${current ? 'ghost' : ''} small file-button`} onClick={guard}>
             {busy ? 'Uploading…' : current ? 'Replace' : 'Upload a file'}
             <input
               type="file"
@@ -300,7 +331,7 @@ export function DocCard(props: {
             />
           </label>
           {current && (
-            <button type="button" className="button small btn-danger-outline" disabled={busy} onClick={() => setConfirmRemove(true)}>
+            <button type="button" className="button small btn-danger-outline" disabled={busy} onClick={(e) => { guard(e); if (!blocked) setConfirmRemove(true) }}>
               Remove
             </button>
           )}

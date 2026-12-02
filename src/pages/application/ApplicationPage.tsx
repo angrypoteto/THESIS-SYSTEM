@@ -5,7 +5,7 @@ import { useAuth } from '../../auth/AuthProvider'
 import { departmentOf } from '../../lib/office'
 import { supabase } from '../../lib/supabase'
 import type { ApplicantRow, Application, DocumentRow, DocumentType, HouseholdMember, ProgramCycle } from '../../lib/types'
-import { DocumentsSection } from './DocumentsSection'
+import { DocumentsSection, useDocReading } from './DocumentsSection'
 import { HouseholdSection } from './HouseholdSection'
 import { LivingSection } from './LivingSection'
 import { LocationSection } from './LocationSection'
@@ -65,6 +65,9 @@ export function ApplicationPage() {
   const [data, setData] = useState<AppData | null>(null)
   const [step, setStep] = useState<StepKey>('school')
   const [needDone, setNeedDone] = useState(false)
+  // while a document is being read, the student stays on the Documents step (owner, Dec 2)
+  const reading = useDocReading()
+  const [waitRead, setWaitRead] = useState(false)
   const [understood, setUnderstood] = useState(false)
   const [triedStart, setTriedStart] = useState(false)
   // the profile must be complete before the application opens (owner, Nov 24)
@@ -282,7 +285,7 @@ export function ApplicationPage() {
             <button key={s.key} type="button" className={`step-btn ${s.key === view ? 'active' : ''} ${done[s.key] ? 'done' : ''} ${unlocked[i] ? '' : 'locked'}`}
               aria-current={s.key === view ? 'step' : undefined} disabled={!unlocked[i]}
               title={unlocked[i] ? undefined : `Finish ${firstOpen?.label.toLowerCase() ?? 'the steps before'} first`}
-              onClick={() => { setNeedDone(false); setStep(s.key) }}>
+              onClick={() => { if (reading) return setWaitRead(true); setNeedDone(false); setStep(s.key) }}>
               <span className="num">{done[s.key] ? '✓' : unlocked[i] ? i + 1 : <LockIcon />}</span>
               <span className="t"><b>{s.label}</b><small>{unlocked[i] ? hints[s.key] : `Opens after ${firstOpen?.label.toLowerCase() ?? 'the steps before'}`}</small></span>
             </button>
@@ -299,12 +302,13 @@ export function ApplicationPage() {
           {view === 'submit' && <SubmitSection {...props} />}
           <div className="step-nav">
             {vIdx > 0 ? (
-              <button className="btn btn-plain" onClick={() => { setNeedDone(false); setStep(steps[vIdx - 1].key) }}>
+              <button className="btn btn-plain" onClick={() => { if (reading) return setWaitRead(true); setNeedDone(false); setStep(steps[vIdx - 1].key) }}>
                 ← Back
               </button>
             ) : <span />}
             {vIdx < steps.length - 1 && (
               <button className="btn btn-lg" onClick={() => {
+                if (reading) return setWaitRead(true)
                 if (!done[view]) return setNeedDone(true)
                 setNeedDone(false)
                 setStep(steps[vIdx + 1].key)
@@ -313,6 +317,11 @@ export function ApplicationPage() {
               </button>
             )}
           </div>
+          {waitRead && reading && (
+            <p className="field-error step-need" role="alert">
+              Please wait: we are still reading your {reading}. You can move on once it is done.
+            </p>
+          )}
           {needDone && !done[view] && (
             <p className="field-error step-need" role="alert">
               Finish this step and press Save first. {steps[vIdx + 1]?.label} opens once {steps[vIdx].label.toLowerCase()} is complete.
