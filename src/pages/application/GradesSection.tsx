@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import type { SectionProps } from './ApplicationPage'
-import { SaveBar, useSave } from './SaveBar'
+import { SaveBar, useSave, useStepProblem } from './SaveBar'
 
 /**
  * Step 1 grades, exactly as the office's online application asks them:
@@ -21,6 +21,17 @@ export function GradesSection({ data, readOnly, reload }: SectionProps) {
   const [gwa, setGwa] = useState(college && a.gwa_declared != null ? a.gwa_declared.toString() : '')
   const save = useSave()
 
+  const pct = (v: string) => v !== '' && Number(v) >= 60 && Number(v) <= 100
+  const one5 = (v: string) => v !== '' && Number(v) >= 1 && Number(v) <= 5
+  const firstBad = (pairs: [string, string][], ok: (v: string) => boolean) => pairs.find(([v]) => !ok(v))?.[1]
+  const problem = !pct(shs) ? { text: 'Senior high school general weighted average is a percentage between 60 and 100.', field: 'ap-shs' }
+    : college && (!one5(s1) || !one5(s2) || !one5(gwa))
+      ? { text: '1st-year college grades use RTU’s 1.00 to 5.00 scale (1.00 is highest).', field: firstBad([[s1, 'ap-s1'], [s2, 'ap-s2'], [gwa, 'ap-gwa']], one5) }
+    : !college && (!pct(s1) || !pct(s2))
+      ? { text: 'Grade 12 semester grades are percentages between 60 and 100.', field: firstBad([[s1, 'ap-s1'], [s2, 'ap-s2']], pct) }
+    : null
+  useStepProblem('school', year === 1 || year === 2 ? problem : 'Set your year level in your profile first.')
+
   if (year !== 1 && year !== 2) {
     return (
       <section className="card">
@@ -32,24 +43,18 @@ export function GradesSection({ data, readOnly, reload }: SectionProps) {
     )
   }
 
-  const pct = (v: string) => v !== '' && Number(v) >= 60 && Number(v) <= 100
-  const one5 = (v: string) => v !== '' && Number(v) >= 1 && Number(v) <= 5
-
   async function onSave() {
-    if (!pct(shs)) return save.fail('Senior high school general weighted average is a percentage between 60 and 100.')
-    if (college) {
-      if (!one5(s1) || !one5(s2) || !one5(gwa)) return save.fail('1st-year college grades use RTU’s 1.00 to 5.00 scale (1.00 is highest).')
-    } else if (!pct(s1) || !pct(s2)) {
-      return save.fail('Grade 12 semester grades are percentages between 60 and 100.')
-    }
+    // always save what is valid; the average used for the cut-off is set only when every grade is valid
+    const okSem = college ? one5 : pct
+    const valid = (v: string, ok: (v: string) => boolean) => (ok(v) ? Number(v) : null)
     await save.run(async () => {
       const { error } = await supabase
         .from('applications')
         .update({
-          shs_gwa: Number(shs),
-          grade_sem1: Number(s1),
-          grade_sem2: Number(s2),
-          gwa_declared: college ? Number(gwa) : Number(shs),
+          shs_gwa: valid(shs, pct),
+          grade_sem1: valid(s1, okSem),
+          grade_sem2: valid(s2, okSem),
+          gwa_declared: problem ? null : college ? Number(gwa) : Number(shs),
           gwa_scale: college ? 'one_to_five' : 'percent',
         })
         .eq('id', a.id)
@@ -58,10 +63,10 @@ export function GradesSection({ data, readOnly, reload }: SectionProps) {
     })
   }
 
-  const num = (label: string, value: string, set: (v: string) => void, hint: string, step = '0.01') => (
+  const num = (label: string, value: string, set: (v: string) => void, hint: string, id: string, step = '0.01') => (
     <label className="field">
       {label}
-      <input type="number" step={step} inputMode="decimal" value={value} onChange={(e) => set(e.target.value)} disabled={readOnly} />
+      <input id={id} type="number" step={step} inputMode="decimal" value={value} onChange={(e) => set(e.target.value)} disabled={readOnly} />
       <span className="muted small">{hint}</span>
     </label>
   )
@@ -76,23 +81,23 @@ export function GradesSection({ data, readOnly, reload }: SectionProps) {
       </p>
       {college ? (
         <>
-          {num('General weighted average (Senior High School)', shs, setShs, 'Percentage, e.g. 89.50')}
+          {num('General weighted average (Senior High School)', shs, setShs, 'Percentage, e.g. 89.50', 'ap-shs')}
           <div className="row">
-            {num('1st semester grade (1st year college)', s1, setS1, '1.00 to 5.00 (1.00 is highest)')}
-            {num('2nd semester grade (1st year college)', s2, setS2, '1.00 to 5.00')}
+            {num('1st semester grade (1st year college)', s1, setS1, '1.00 to 5.00 (1.00 is highest)', 'ap-s1')}
+            {num('2nd semester grade (1st year college)', s2, setS2, '1.00 to 5.00', 'ap-s2')}
           </div>
-          {num('General weighted average (1st year college)', gwa, setGwa, `Used for the cut-off (${data.cycle.gwa_cutoff}% after conversion) and the ranking`)}
+          {num('General weighted average (1st year college)', gwa, setGwa, `Used for the cut-off (${data.cycle.gwa_cutoff}% after conversion) and the ranking`, 'ap-gwa')}
         </>
       ) : (
         <>
           <div className="row">
-            {num('1st semester grade (Grade 12)', s1, setS1, 'Percentage, e.g. 88.75')}
-            {num('2nd semester grade (Grade 12)', s2, setS2, 'Percentage')}
+            {num('1st semester grade (Grade 12)', s1, setS1, 'Percentage, e.g. 88.75', 'ap-s1')}
+            {num('2nd semester grade (Grade 12)', s2, setS2, 'Percentage', 'ap-s2')}
           </div>
-          {num('General weighted average (Senior High School)', shs, setShs, `At least ${data.cycle.gwa_cutoff}%. Used for the cut-off and the ranking`)}
+          {num('General weighted average (Senior High School)', shs, setShs, `At least ${data.cycle.gwa_cutoff}%. Used for the cut-off and the ranking`, 'ap-shs')}
         </>
       )}
-      {!readOnly && <SaveBar state={save} onSave={onSave} />}
+      {!readOnly && <SaveBar state={save} onSave={onSave} watch={[shs, s1, s2, gwa]} />}
     </section>
   )
 }

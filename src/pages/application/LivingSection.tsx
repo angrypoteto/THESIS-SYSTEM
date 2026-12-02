@@ -10,7 +10,7 @@ import {
 } from '../../lib/ses'
 import { supabase } from '../../lib/supabase'
 import type { SectionProps } from './ApplicationPage'
-import { SaveBar, useSave } from './SaveBar'
+import { SaveBar, useSave, useStepProblem, type StepProblem } from './SaveBar'
 
 type Options = readonly (readonly [string, string])[]
 
@@ -19,7 +19,7 @@ export function LivingSection({ data, readOnly, reload }: SectionProps) {
   const save = useSave()
 
   const radio = (key: keyof SesInputs, title: string, options: Options) => (
-    <fieldset className="radio-group" disabled={readOnly}>
+    <fieldset className="radio-group" id={`ap-${key}`} disabled={readOnly}>
       <legend>{title}</legend>
       {options.map(([v, l]) => (
         <label key={v}>
@@ -29,14 +29,8 @@ export function LivingSection({ data, readOnly, reload }: SectionProps) {
     </fieldset>
   )
 
-  const missing = [
-    !s.housing_tenure && 'housing',
-    !s.wall_material && 'walls',
-    s.has_electricity === undefined && 'electricity',
-    !s.water_source && 'water',
-    !s.parent_education && "parents' education",
-    !s.parent_occupation && "parents' work",
-  ].filter(Boolean)
+  // what is still unanswered is told on Continue, with the box marked (same as the other parts, owner Dec 3)
+  useStepProblem('living', livingProblem(s))
 
   async function onSave() {
     await save.run(async () => {
@@ -57,7 +51,7 @@ export function LivingSection({ data, readOnly, reload }: SectionProps) {
         {radio('housing_tenure', 'Your house is…', HOUSING_TENURE)}
         {radio('wall_material', 'Outer walls are mostly made of…', WALL_MATERIAL)}
         {radio('water_source', 'Main source of water for household use (cooking, washing, bathing)', WATER_SOURCE)}
-        <fieldset className="radio-group" disabled={readOnly}>
+        <fieldset className="radio-group" id="ap-has_electricity" disabled={readOnly}>
           <legend>Does the house have electricity?</legend>
           <label>
             <input type="radio" name="elec" checked={s.has_electricity === true} onChange={() => setS({ ...s, has_electricity: true })} />{' '}
@@ -88,8 +82,22 @@ export function LivingSection({ data, readOnly, reload }: SectionProps) {
           ))}
         </div>
       </fieldset>
-      {missing.length > 0 && <p className="muted">Still to answer: {missing.join(', ')}.</p>}
-      {!readOnly && <SaveBar state={save} onSave={onSave} />}
+      {!readOnly && <SaveBar state={save} onSave={onSave} watch={s} />}
     </section>
   )
+}
+
+/** The first living-conditions question still unanswered (also used for the step tick on the saved answers). */
+// eslint-disable-next-line react-refresh/only-export-components
+export function livingProblem(s: Partial<SesInputs>): StepProblem | null {
+  const ask: [boolean, string, string][] = [
+    [!s.housing_tenure, 'housing_tenure', 'Answer: is your house owned, rented, or something else?'],
+    [!s.wall_material, 'wall_material', 'Answer: what the outer walls are made of.'],
+    [!s.water_source, 'water_source', 'Answer: the main source of water.'],
+    [s.has_electricity === undefined || s.has_electricity === null, 'has_electricity', 'Answer: does the house have electricity?'],
+    [!s.parent_education, 'parent_education', 'Answer: the highest education of either parent or guardian.'],
+    [!s.parent_occupation, 'parent_occupation', "Answer: the main work of the household's main earner."],
+  ]
+  const first = ask.find(([missing]) => missing)
+  return first ? { text: first[2], field: `ap-${first[1]}` } : null
 }

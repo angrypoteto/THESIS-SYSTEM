@@ -56,7 +56,7 @@ const gateCount = (stage: number) => (stage === 2 ? 7 : 3)
 
 export function flagText(f: { code: string; detail?: unknown }): string {
   if (f.code === 'household_size_unusual') return `Household of ${f.detail}: confirm the roster`
-  if (f.code === 'income_above_cap') return `Annual income PHP ${Number(f.detail).toLocaleString()} is above PHP 250,000: decide case by case`
+  if (f.code === 'income_above_cap') return `Annual income PHP ${Number(f.detail).toLocaleString()} is above the income guideline: decide case by case`
   if (f.code === 'income_mismatch') return `Declared income is far below the model's estimate (PHP ${Number(f.detail).toLocaleString()} per person): consider a home visit`
   return f.code
 }
@@ -91,7 +91,7 @@ export function queueItems(rows: StaffAppRow[]): QueueItem[] {
 
 export function labelDoc(code: string): string {
   return ({ cor: 'COR', gwa_certificate: 'IER / Form 138', barangay_indigency: 'barangay certificate',
-    voter_certificate: 'voter certificate', voter_father: "father's voter certificate", voter_mother: "mother's voter certificate",
+    voter_certificate: 'voter certificate', voter_father: "father's voter certificate", voter_mother: "mother's voter certificate", voter_guardian: "guardian's voter certificate",
     income_proof: 'ITR / affidavit', medical_certificate: 'medical certificate', photo_2x2: '2x2 pictures' } as Record<string, string>)[code] ?? code
 }
 

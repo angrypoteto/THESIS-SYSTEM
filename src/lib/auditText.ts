@@ -21,7 +21,7 @@ const FIELD: Record<string, string> = {
 const SKIP = new Set(['updated_at', 'created_at', 'id', 'hash'])
 const DOC: Record<string, string> = {
   cor: 'Certificate of Registration', gwa_certificate: 'grade report', barangay_indigency: 'barangay certificate', voter_certificate: 'voter certificate',
-  voter_father: "father's voter certificate", voter_mother: "mother's voter certificate", income_proof: 'proof of income',
+  voter_father: "father's voter certificate", voter_mother: "mother's voter certificate", voter_guardian: "guardian's voter certificate", income_proof: 'proof of income',
   medical_certificate: 'medical certificate', photo_2x2: '2x2 photo',
 }
 const GATE: Record<string, string> = {

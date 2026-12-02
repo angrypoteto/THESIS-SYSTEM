@@ -45,7 +45,9 @@ const FIELD_LABEL: Record<string, string> = {
   student_name: 'Name', name: 'Name', resident_name: 'Name', patient_name: 'Patient', school: 'School', student_number: 'Student number',
   year_level: 'Year level', course: 'Course', school_year: 'School year', gwa: 'Average', barangay: 'Barangay', issue_date: 'Issued',
   precinct: 'Precinct', document_kind: 'Kind', tin: 'TIN', taxable_year: 'Taxable year', gross_annual_income: 'Gross income (year)',
-  physician: 'Physician',
+  physician: 'Physician', term: 'Term', enrollment_status: 'Enrolment', school_name: 'School', period: 'Period',
+  signatory: 'Signed by', certifies: 'Certifies', vin: "Voter's ID no.", diagnosis: 'Diagnosis', word_count: 'Words read',
+  about_scholarship: 'About studies / scholarship', readable_writing: 'Enough readable writing',
 }
 
 /** Design screen 6: the document beside what it should say, and the person's decision with a reason. */

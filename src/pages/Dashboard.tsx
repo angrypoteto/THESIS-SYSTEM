@@ -114,7 +114,7 @@ function ApplicantHome() {
   const next: NextStep = (() => {
     if (!profileComplete) return { title: 'Complete your profile', text: 'Your application opens once your profile is complete: sex, address, barangay, senior high school, school, year level, department and course. It takes two minutes.', to: '/profile', cta: 'Complete my profile' }
     if (reupload.length) return { tone: 'warn', title: `Upload a clearer copy of your ${DOC_NAME[reupload[0].type_code] ?? 'document'}`, text: 'The office could not read it. Take the photo again in good light, with the whole page flat in the frame.', to: '/app/application', cta: 'Upload again' }
-    if (app?.stage === 2 && app.status === 'draft') return { title: 'Complete step 2', text: 'You passed the qualifying exam. Add your household, income and living conditions, and upload the step 2 requirements.', when: cycle?.step2_closes_at ?? undefined, to: '/app/application', cta: 'Continue to step 2' }
+    if (app?.stage === 2 && app.status === 'draft') return { title: 'Complete step 2', text: 'You passed the qualifying exam. Add your household, income and living conditions, and upload the step 2 requirements. Reminder: reaching Step 2 does not guarantee a scholarship slot.', when: cycle?.step2_closes_at ?? undefined, to: '/app/application', cta: 'Continue to step 2' }
     if (s === 'exam_eligible' && cycle?.exam_at) return { title: 'Take the qualifying exam', text: app?.exam_room ? 'You are cleared for the exam. Go to your room and come on time.' : 'You are cleared for the exam. Your room will be sent to your email and to Messages once RTU assigns it.', when: cycle.exam_at, where: [app?.exam_room ? `Room ${app.exam_room.replace(/^room\s*/i, '')}` : null, cycle.exam_venue ?? 'Rizal Technological University'].filter(Boolean).join(', '), bring: 'Your RTU ID and a pencil', calendar: ['CMCS qualifying exam', cycle.exam_at, 180, [app?.exam_room, cycle.exam_venue ?? 'RTU'].filter(Boolean).join(', ')] }
     if (s === 'exam_eligible') return { tone: 'calm', title: 'You are cleared for the qualifying exam', text: 'The exam schedule will be sent to your email and to Messages here in the portal.' }
     if (s === 'eligible' && interview) return { title: 'Go to your interview', text: 'Bring the original copies of your step 2 documents.', when: interview.slot_start, where: interview.location ?? 'Mandaluyong City Hall', calendar: ['CMCS scholarship interview', interview.slot_start, 30, interview.location ?? 'Mandaluyong City Hall'] }
@@ -181,7 +181,7 @@ function ApplicantHome() {
               <p className="muted" style={{ marginTop: 0 }}>Prepare these and upload them in your application.</p>
               <ul style={{ paddingLeft: 20, margin: 0, lineHeight: 1.8 }}>
                 {step2Docs.map((d) => (
-                  <li key={d.code}>{d.name}{d.required_when === 'member_ill' && <span className="muted"> (if a household member is ill)</span>}</li>
+                  <li key={d.code}>{d.name}{d.required_when && <span className="muted"> ({({ member_ill: 'if a household member is ill', father_living: 'if your father is with the family', mother_living: 'if your mother is with the family', no_parents: 'only if neither parent is with the family' } as Record<string, string>)[d.required_when]})</span>}</li>
                 ))}
               </ul>
               <p className="small muted" style={{ marginBottom: 0 }}>Clear phone photos in good light are fine. PDF and Word files also work.</p>

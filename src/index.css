@@ -1227,3 +1227,21 @@ select[aria-invalid="true"] { border-color: var(--error); background-color: #FEF
 @media (max-width: 640px) {
   .do-now.blue { background: linear-gradient(180deg, rgba(8, 22, 56, 0.95) 0%, rgba(8, 22, 56, 0.9) 55%, rgba(11, 31, 77, 0.84) 100%), var(--do-now-photo) center / cover no-repeat, var(--navy); }
 }
+
+/* snackbar: a short message floating at the bottom of the screen (owner, Dec 3) */
+.snackbar {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1000;
+  display: flex; align-items: flex-start; gap: 14px; width: min(560px, calc(100vw - 32px));
+  padding: 14px 16px; border-radius: 12px; background: #13213D; color: #fff;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.28); animation: snack-in 0.18s ease-out;
+}
+.snackbar-body { display: flex; flex-direction: column; gap: 2px; font-size: 15px; line-height: 1.45; }
+.snackbar-body strong { font-size: 15px; }
+.snackbar-close { flex: none; background: none; border: 0; color: #fff; opacity: 0.8; font-size: 22px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.snackbar-close:hover { opacity: 1; }
+@keyframes snack-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .snackbar { animation: none; } }
+
+/* the box a Continue message points at: red outline and glow until the student changes it (owner, Dec 3) */
+.problem-box { border-color: var(--error) !important; box-shadow: 0 0 0 4px rgba(200, 30, 30, 0.18) !important; background: #FFF6F6; }
+.map.problem-box { outline: 3px solid var(--error); outline-offset: 2px; }

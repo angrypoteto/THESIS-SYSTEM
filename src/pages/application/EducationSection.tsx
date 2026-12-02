@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { type CharacterRef, type Education, SHS_TRACKS, type SchoolRow } from '../../lib/office'
 import { supabase } from '../../lib/supabase'
 import type { SectionProps } from './ApplicationPage'
-import { SaveBar, useSave } from './SaveBar'
+import { SaveBar, type StepProblem, useSave, useStepProblem } from './SaveBar'
 
 const LEVELS: [keyof Education & ('elementary' | 'jhs' | 'shs'), string][] = [
   ['elementary', 'Elementary'], ['jhs', 'Junior High School'], ['shs', 'Senior High School'],
@@ -29,13 +29,10 @@ export function EducationSection({ data, readOnly, reload }: SectionProps) {
     setEdu({ ...edu, [lvl]: { ...(edu[lvl] ?? {}), ...patch } })
   const setRef = (i: number, patch: Partial<CharacterRef>) => setRefs(refs.map((r, j) => (j === i ? { ...r, ...patch } : r)))
 
+  const problem = educationProblem(edu, refs)
+  useStepProblem('education', problem)
+
   async function onSave() {
-    for (const [lvl, label] of LEVELS) {
-      const y = edu[lvl]?.year
-      if (y != null && (y < 1990 || y > new Date().getFullYear())) return save.fail(`${label}: year graduated looks wrong.`)
-    }
-    const filled = refs.filter((r) => r.name?.trim() || r.contact?.trim())
-    if (filled.some((r) => !r.name?.trim() || !r.contact?.trim())) return save.fail('Each reference needs a name and a contact number.')
     await save.run(async () => {
       const { error } = await supabase.from('applications').update({
         education: edu,
@@ -61,7 +58,7 @@ export function EducationSection({ data, readOnly, reload }: SectionProps) {
           <div className="edu-row" role="row" key={lvl}>
             <strong>{label}</strong>
             <input aria-label={`${label} school`} value={edu[lvl]?.school ?? ''} onChange={(e) => setRow(lvl, { school: e.target.value })} disabled={readOnly} />
-            <input aria-label={`${label} year graduated`} type="number" value={edu[lvl]?.year ?? ''} onChange={(e) => setRow(lvl, { year: e.target.value === '' ? null : Number(e.target.value) })} disabled={readOnly} />
+            <input id={`ap-${lvl}-year`} aria-label={`${label} year graduated`} type="number" value={edu[lvl]?.year ?? ''} onChange={(e) => setRow(lvl, { year: e.target.value === '' ? null : Number(e.target.value) })} disabled={readOnly} />
             <input aria-label={`${label} honors`} value={edu[lvl]?.honors ?? ''} onChange={(e) => setRow(lvl, { honors: e.target.value })} placeholder="e.g. With Honors" disabled={readOnly} />
           </div>
         ))}
@@ -88,8 +85,8 @@ export function EducationSection({ data, readOnly, reload }: SectionProps) {
           <fieldset className="sheet-block" key={i}>
             <legend>Reference {i + 1}</legend>
             <div className="row">
-              <label className="field">Name<input value={r.name ?? ''} onChange={(e) => setRef(i, { name: e.target.value })} disabled={readOnly} /></label>
-              <label className="field">Contact no.<input value={r.contact ?? ''} onChange={(e) => setRef(i, { contact: e.target.value })} placeholder="09XXXXXXXXX" disabled={readOnly} /></label>
+              <label className="field">Name<input id={`ap-ref-${i}-name`} value={r.name ?? ''} onChange={(e) => setRef(i, { name: e.target.value })} disabled={readOnly} /></label>
+              <label className="field">Contact no.<input id={`ap-ref-${i}-contact`} value={r.contact ?? ''} onChange={(e) => setRef(i, { contact: e.target.value })} placeholder="09XXXXXXXXX" disabled={readOnly} /></label>
             </div>
             <div className="row">
               <label className="field">Address<input value={r.address ?? ''} onChange={(e) => setRef(i, { address: e.target.value })} disabled={readOnly} /></label>
@@ -102,7 +99,22 @@ export function EducationSection({ data, readOnly, reload }: SectionProps) {
         The office also asks for a handwritten statement on why you should be considered as a scholar / grantee:
         write it on paper and upload a photo of it in Documents.
       </p>
-      {!readOnly && <SaveBar state={save} onSave={onSave} />}
+      {!readOnly && <SaveBar state={save} onSave={onSave} watch={[edu, refs]} />}
     </section>
   )
+}
+
+/** What is still missing or wrong in education and references (null = complete); also used on the saved answers. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function educationProblem(edu: Education, refs: CharacterRef[]): StepProblem | null {
+  for (const [lvl, label] of LEVELS) {
+    const y = edu?.[lvl]?.year
+    if (y != null && (y < 1990 || y > new Date().getFullYear())) return { text: `${label}: year graduated looks wrong.`, field: `ap-${lvl}-year` }
+  }
+  const list = refs ?? []
+  const half = list.findIndex((r) => (r.name?.trim() || r.contact?.trim()) && !(r.name?.trim() && r.contact?.trim()))
+  if (half >= 0) return { text: 'Each reference needs a name and a contact number.', field: `ap-ref-${half}-${list[half].name?.trim() ? 'contact' : 'name'}` }
+  const empty = [0, 1, 2].find((i) => !list[i]?.name?.trim())
+  if (empty !== undefined) return { text: 'Give three references, each with a name and a contact number.', field: `ap-ref-${empty}-name` }
+  return null
 }

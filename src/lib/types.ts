@@ -51,7 +51,8 @@ export interface DocumentType {
   required: boolean
   /** 1 = initial screening, 2 = requirements for qualified examinees */
   stage: 1 | 2
-  required_when: 'member_ill' | null
+  /** extra condition: a household member is ill; the father / mother is with the family; neither parent is */
+  required_when: 'member_ill' | 'father_living' | 'mother_living' | 'no_parents' | null
 }
 
 export type ApplicationStatus =
@@ -101,7 +102,7 @@ export interface Application {
   siblings: number | null
   birth_order: number | null
   years_in_city: number | null
-  parents: { father?: import('./office').ParentInfo; mother?: import('./office').ParentInfo }
+  parents: { father?: import('./office').ParentInfo; mother?: import('./office').ParentInfo; guardian?: import('./office').ParentInfo & { relationship?: string } }
   education: import('./office').Education
   character_refs: import('./office').CharacterRef[]
   category: 'scholar' | 'grantee' | null
@@ -149,4 +150,25 @@ export interface ApplicantRow {
   home_lat: number | null
   home_lng: number | null
   pin_source: 'map_pin' | 'geocoded' | null
+}
+
+/** A parent counts as with the family unless the information sheet says deceased or not with the family. */
+export function parentLiving(app: Pick<Application, 'parents'>, who: 'father' | 'mother'): boolean {
+  const st = app.parents?.[who]?.status
+  return st !== 'deceased' && st !== 'absent'
+}
+
+/**
+ * Is this document asked for this application? Same rule as public.doc_required (owner, Dec 3: the parents' voter
+ * documents follow the information sheet; a guardian's is asked when neither parent is with the family).
+ */
+export function docNeeded(t: DocumentType, app: Pick<Application, 'parents'>, members: { has_illness: boolean }[]): boolean {
+  if (t.required) return true
+  switch (t.required_when) {
+    case 'member_ill': return members.some((m) => m.has_illness)
+    case 'father_living': return parentLiving(app, 'father')
+    case 'mother_living': return parentLiving(app, 'mother')
+    case 'no_parents': return !parentLiving(app, 'father') && !parentLiving(app, 'mother')
+    default: return false
+  }
 }

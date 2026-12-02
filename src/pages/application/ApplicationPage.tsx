@@ -4,18 +4,23 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
 import { departmentOf } from '../../lib/office'
 import { supabase } from '../../lib/supabase'
-import type { ApplicantRow, Application, DocumentRow, DocumentType, HouseholdMember, ProgramCycle } from '../../lib/types'
+import { docNeeded, type ApplicantRow, type Application, type DocumentRow, type DocumentType, type HouseholdMember, type ProgramCycle } from '../../lib/types'
 import { DocumentsSection, useDocReading } from './DocumentsSection'
 import { HouseholdSection } from './HouseholdSection'
-import { LivingSection } from './LivingSection'
+import { LivingSection, livingProblem } from './LivingSection'
 import { LocationSection } from './LocationSection'
-import { EducationSection } from './EducationSection'
+import { EducationSection, educationProblem } from './EducationSection'
 import { GradesSection } from './GradesSection'
-import { InfoSheetSection } from './InfoSheetSection'
+import { InfoSheetSection, infoSheetProblem } from './InfoSheetSection'
 import { StatusView } from './StatusView'
 import { SubmitSection } from './SubmitSection'
+import { showProblemBox, useStepProblems } from './SaveBar'
+import { Snackbar } from '../../components/Snackbar'
 
 /** Shown before Step 1 and during it (client, Dec 2): a good exam result or reaching Step 2 is not a slot. */
+/** Step 2 reminder (owner, Dec 2): reaching Step 2 is still not a slot. */
+const STEP2_NO_GUARANTEE =
+  "Reaching Step 2 does not guarantee you a scholarship slot. Slots are limited. You still need to complete all Step 2 requirements on time and attend the interview at Mandaluyong City Hall, and the final list of scholars depends on the ranking of all Step 2 applicants and the office's evaluation."
 const NO_GUARANTEE =
   'Passing the qualifying exam or reaching Step 2 does not guarantee you a scholarship slot. Slots are limited. The final list of scholars depends on the ranking of all qualified applicants, complete Step 2 requirements and the interview at Mandaluyong City Hall.'
 
@@ -67,9 +72,17 @@ export function ApplicationPage() {
   const [needDone, setNeedDone] = useState(false)
   // while a document is being read, the student stays on the Documents step (owner, Dec 2)
   const reading = useDocReading()
+  const stepProblems = useStepProblems()
+  const [snackTick, setSnackTick] = useState(0)   // restarts the snackbar each time Continue is pressed
   const [waitRead, setWaitRead] = useState(false)
   const [understood, setUnderstood] = useState(false)
   const [triedStart, setTriedStart] = useState(false)
+  // Step 2 reminder (owner, Dec 2): read and ticked once per application before the Step 2 form opens
+  const [ack2Ids, setAck2Ids] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('step2-reminder-ack') ?? '[]') as string[] } catch { return [] }
+  })
+  const [understood2, setUnderstood2] = useState(false)
+  const [tried2, setTried2] = useState(false)
   // the profile must be complete before the application opens (owner, Nov 24)
   const [missing, setMissing] = useState<string[] | null>(null)
   useEffect(() => {
@@ -225,17 +238,24 @@ export function ApplicationPage() {
     info: data.app.height_in != null ? 'Answered' : 'Height, siblings, parents',
     education: (data.app.character_refs ?? []).filter((r) => r.name).length ? 'Answered' : 'Schools, track, references',
     location: data.applicant.home_lat != null ? 'Pinned' : 'Pin on the map',
-    documents: `${data.documents.length} of ${data.docTypes.filter((t) => t.required).length} required`,
+    documents: `${data.documents.length} of ${data.docTypes.filter((t) => t.stage <= stage && docNeeded(t, data.app, data.members)).length} required`,
     submit: 'Declaration',
   }
   // which sections are filled in (for the ticks and the progress ring)
-  const reqDocs = data.docTypes.filter((t) => t.required && t.stage <= stage)
+  const reqDocs = data.docTypes.filter((t) => t.stage <= stage && docNeeded(t, data.app, data.members))
   const done: Record<StepKey, boolean> = {
     school: data.app.gwa_declared != null,
-    info: data.app.height_in != null,
-    education: (data.app.character_refs ?? []).filter((r) => r.name?.trim()).length >= 3,
+    // done = the SAVED answers pass the same checks as the form (answers are saved even when incomplete, owner Dec 3)
+    info: !infoSheetProblem({
+      height: data.app.height_in?.toString() ?? '', weight: data.app.weight_kg?.toString() ?? '',
+      siblings: data.app.siblings?.toString() ?? '', order: data.app.birth_order?.toString() ?? '',
+      years: data.app.years_in_city?.toString() ?? '', father: data.app.parents?.father, mother: data.app.parents?.mother,
+      guardian: data.app.parents?.guardian,
+      other: data.app.other_scholarship, otherName: data.app.other_scholarship_name ?? '',
+    }),
+    education: !educationProblem(data.app.education ?? {}, data.app.character_refs ?? []),
     household: data.members.length > 0 && data.app.declared_monthly_income != null,
-    living: Object.keys(data.app.ses_inputs ?? {}).length > 0,
+    living: !livingProblem(data.app.ses_inputs ?? {}),
     location: data.applicant.home_lat != null,
     documents: reqDocs.every((t) => data.documents.some((d) => d.type_code === t.code)),
     submit: false,
@@ -248,6 +268,39 @@ export function ApplicationPage() {
   const vIdx = unlocked[idx] ? idx : unlocked.lastIndexOf(true)
   const view = steps[vIdx].key
   const firstOpen = steps.find((x, i) => unlocked[i] && !done[x.key] && x.key !== 'submit')
+
+  if (stage === 2 && !readOnly && !ack2Ids.includes(data.app.id)) {
+    const appId = data.app.id
+    const go2 = () => {
+      if (!understood2) return setTried2(true)
+      const ids = [...ack2Ids, appId]
+      try { localStorage.setItem('step2-reminder-ack', JSON.stringify(ids)) } catch { /* private mode: asked again next time */ }
+      setAck2Ids(ids)
+    }
+    return (
+      <section className="card" style={{ maxWidth: 760, margin: "0 auto" }}>
+        <h1>Step 2 · Requirements</h1>
+        <p>
+          You qualified to proceed{data.app.applicant_no ? ` (Applicant ID ${data.app.applicant_no})` : ''}. Next you add your
+          household, income and living conditions and upload the Step 2 documents
+          {cycle.step2_closes_at ? ` by ${new Date(cycle.step2_closes_at).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })}` : ''}.
+        </p>
+        <div className="banner warn no-guarantee" role="note">
+          <strong>Important reminder before you continue</strong>
+          <p>{STEP2_NO_GUARANTEE}</p>
+          <label className="check" style={tried2 && !understood2 ? { color: 'var(--error)' } : undefined}>
+            <input type="checkbox" checked={understood2} aria-invalid={tried2 && !understood2}
+              onChange={(e) => setUnderstood2(e.target.checked)} />
+            <span>I understand that reaching Step 2 does not guarantee me a scholarship slot.</span>
+          </label>
+          {tried2 && !understood2 && <p className="error small" role="alert" style={{ margin: '6px 0 0' }}>Tick the box above to confirm you have read this reminder.</p>}
+        </div>
+        {/* greyed out until the box is ticked (owner, Dec 2: an exception to the "never grey out" rule) */}
+        <button className="button" onClick={go2} disabled={!understood2}>Continue to Step 2</button>
+        {!understood2 && <p className="small muted" style={{ margin: '8px 0 0' }}>Tick the box above to continue.</p>}
+      </section>
+    )
+  }
 
   return (
     <>
@@ -268,8 +321,8 @@ export function ApplicationPage() {
         </p>
       )}
       {stage === 1 && <p className="banner warn no-guarantee" role="note"><strong>Reminder:</strong> {NO_GUARANTEE}</p>}
-      {stage === 2 && <p className="banner info">You qualified to proceed{data.app.applicant_no ? ` (Applicant ID ${data.app.applicant_no})` : ''}. Complete your household, income, living conditions and the step 2 documents.
-        {' '}<strong>Reaching Step 2 does not guarantee a scholarship slot:</strong> slots are limited, and the final list depends on the ranking, the Step 2 requirements and the interview.</p>}
+      {stage === 2 && <p className="banner info">You qualified to proceed{data.app.applicant_no ? ` (Applicant ID ${data.app.applicant_no})` : ''}. Complete your household, income, living conditions and the step 2 documents.</p>}
+      {stage === 2 && <p className="banner warn no-guarantee" role="note"><strong>Reminder:</strong> {STEP2_NO_GUARANTEE}</p>}
       {readOnly && <p className="banner warn">{stage === 1 ? 'The application period is closed' : 'The step 2 deadline has passed'}; this draft can no longer be edited.</p>}
       <div className="form-layout">
         <nav className="step-list" aria-label="Application steps">
@@ -279,13 +332,13 @@ export function ApplicationPage() {
               <circle cx="29" cy="29" r="24" fill="none" stroke="var(--blue)" strokeWidth="7" strokeLinecap="round"
                 strokeDasharray={2 * Math.PI * 24} strokeDashoffset={2 * Math.PI * 24 * (1 - pct)} transform="rotate(-90 29 29)" />
             </svg>
-            <span><b>{doneCount} of {work.length} done</b><small>Saved when you press Save</small></span>
+            <span><b>{doneCount} of {work.length} done</b><small>Saves automatically</small></span>
           </div>
           {steps.map((s, i) => (
             <button key={s.key} type="button" className={`step-btn ${s.key === view ? 'active' : ''} ${done[s.key] ? 'done' : ''} ${unlocked[i] ? '' : 'locked'}`}
               aria-current={s.key === view ? 'step' : undefined} disabled={!unlocked[i]}
               title={unlocked[i] ? undefined : `Finish ${firstOpen?.label.toLowerCase() ?? 'the steps before'} first`}
-              onClick={() => { if (reading) return setWaitRead(true); setNeedDone(false); setStep(s.key) }}>
+              onClick={() => { if (reading) { setSnackTick((t) => t + 1); return setWaitRead(true) }; setNeedDone(false); setStep(s.key) }}>
               <span className="num">{done[s.key] ? '✓' : unlocked[i] ? i + 1 : <LockIcon />}</span>
               <span className="t"><b>{s.label}</b><small>{unlocked[i] ? hints[s.key] : `Opens after ${firstOpen?.label.toLowerCase() ?? 'the steps before'}`}</small></span>
             </button>
@@ -302,14 +355,14 @@ export function ApplicationPage() {
           {view === 'submit' && <SubmitSection {...props} />}
           <div className="step-nav">
             {vIdx > 0 ? (
-              <button className="btn btn-plain" onClick={() => { if (reading) return setWaitRead(true); setNeedDone(false); setStep(steps[vIdx - 1].key) }}>
+              <button className="btn btn-plain" onClick={() => { if (reading) { setSnackTick((t) => t + 1); return setWaitRead(true) }; setNeedDone(false); setStep(steps[vIdx - 1].key) }}>
                 ← Back
               </button>
             ) : <span />}
             {vIdx < steps.length - 1 && (
               <button className="btn btn-lg" onClick={() => {
-                if (reading) return setWaitRead(true)
-                if (!done[view]) return setNeedDone(true)
+                if (reading) { setSnackTick((t) => t + 1); return setWaitRead(true) }
+                if (!done[view]) { setSnackTick((t) => t + 1); showProblemBox(stepProblems[view]?.field); return setNeedDone(true) }
                 setNeedDone(false)
                 setStep(steps[vIdx + 1].key)
               }}>
@@ -317,16 +370,13 @@ export function ApplicationPage() {
               </button>
             )}
           </div>
-          {waitRead && reading && (
-            <p className="field-error step-need" role="alert">
-              Please wait: we are still reading your {reading}. You can move on once it is done.
-            </p>
-          )}
-          {needDone && !done[view] && (
-            <p className="field-error step-need" role="alert">
-              Finish this step and press Save first. {steps[vIdx + 1]?.label} opens once {steps[vIdx].label.toLowerCase()} is complete.
-            </p>
-          )}
+          <Snackbar key={`wait-${snackTick}`} open={waitRead && !!reading} title="Please wait"
+            text={`We are still reading your ${reading ?? 'document'}. You can move on once it is done.`}
+            onClose={() => setWaitRead(false)} />
+          <Snackbar key={`need-${snackTick}`} open={needDone && !done[view] && !(waitRead && reading)}
+            title={stepProblems[view] ? 'Before you continue' : 'Saving your answers'}
+            text={stepProblems[view]?.text ?? `Try again in a moment. ${steps[vIdx + 1]?.label ?? 'The next part'} opens once ${steps[vIdx].label.toLowerCase()} is complete.`}
+            onClose={() => setNeedDone(false)} />
         </div>
       </div>
     </>
