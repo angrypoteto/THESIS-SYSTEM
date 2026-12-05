@@ -3,8 +3,10 @@ import { SkeletonPage } from '../../components/Skeleton'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useStaff } from '../../components/StaffLayout'
 import { supabase } from '../../lib/supabase'
+import { FIELD_LABEL, UNSURE_LINE, linesOf, type Correction, type ReadField } from '../../lib/ocrFields'
 import { labelDoc } from '../../lib/staff'
 import { DOCX_TYPE } from '../../lib/files'
+import { WordPreview } from '../../components/FilePreview'
 
 /** What the document-type check thinks a file is (ml/src/beneficiary_ml/identify.py kinds). */
 const LOOKS: Record<string, string> = {
@@ -38,17 +40,7 @@ interface DocRow {
     } | null
   } | null
 }
-interface Check { id: number; reviewer_decision: string | null; reviewer_note: string | null; reviewed_at: string | null; outcome: string; risk_score: number | null; reasons: string[]; layers: { forensics?: { tamper_prob: number | null; threshold: number | null }; document_type?: { verdict: string; looks_like: string | null } } | null }
-interface ReadField { field: string; value: string | null; confidence: number | null; matches_form: boolean | null }
-
-const FIELD_LABEL: Record<string, string> = {
-  student_name: 'Name', name: 'Name', resident_name: 'Name', patient_name: 'Patient', school: 'School', student_number: 'Student number',
-  year_level: 'Year level', course: 'Course', school_year: 'School year', gwa: 'Average', barangay: 'Barangay', issue_date: 'Issued',
-  precinct: 'Precinct', document_kind: 'Kind', tin: 'TIN', taxable_year: 'Taxable year', gross_annual_income: 'Gross income (year)',
-  physician: 'Physician', term: 'Term', enrollment_status: 'Enrolment', school_name: 'School', period: 'Period',
-  signatory: 'Signed by', certifies: 'Certifies', vin: "Voter's ID no.", diagnosis: 'Diagnosis', word_count: 'Words read',
-  about_scholarship: 'About studies / scholarship', readable_writing: 'Enough readable writing',
-}
+interface Check { id: number; reviewer_decision: string | null; reviewer_note: string | null; reviewed_at: string | null; outcome: string; risk_score: number | null; reasons: string[]; layers: { forensics?: { tamper_prob: number | null; threshold: number | null }; document_type?: { verdict: string; looks_like: string | null }; text?: string; lines?: { text: string; conf: number }[] } | null }
 
 /** Design screen 6: the document beside what it should say, and the person's decision with a reason. */
 export function DocumentCheck() {
@@ -61,6 +53,8 @@ export function DocumentCheck() {
   const [checks, setChecks] = useState<Check[]>([])
   const [dupes, setDupes] = useState(0)
   const [read, setRead] = useState<ReadField[]>([])
+  // what the applicant corrected (owner, Dec 5): shown beside what OCR read
+  const [fixes, setFixes] = useState<Map<string, Correction>>(new Map())
   const [ocrBusy, setOcrBusy] = useState(false)
   const [ocrMsg, setOcrMsg] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
@@ -88,7 +82,12 @@ export function DocumentCheck() {
       const c = await supabase.from('document_checks').select('id,reviewer_decision,reviewer_note,reviewed_at,outcome,risk_score,reasons,layers').eq('document_id', id).order('id', { ascending: false })
       if (live) setChecks((c.data as Check[]) ?? [])
       const f = await supabase.from('extracted_fields').select('field,value,confidence,matches_form').eq('document_id', id).order('id')
-      if (live) { setRead((f.data as ReadField[]) ?? []); setFieldsLoaded(d.id) }
+      const fx = await supabase.from('document_corrections').select('field,ocr_value,student_value,updated_at').eq('document_id', id)
+      if (live) {
+        setRead((f.data as ReadField[]) ?? [])
+        setFixes(new Map(((fx.data ?? []) as Correction[]).map((c) => [c.field, c])))
+        setFieldsLoaded(d.id)
+      }
       if (d.sha256) {
         // layer 3 (reuse): the same image uploaded by a different application
         const r = await supabase.from('documents').select('id', { count: 'exact', head: true }).eq('sha256', d.sha256).neq('application_id', d.application_id)
@@ -204,19 +203,47 @@ export function DocumentCheck() {
             ) : read.length === 0 ? (
               <p className="muted" style={{ marginTop: 0 }}>{ocrBusy ? 'Reading the document automatically…' : 'Not read yet.'}</p>
             ) : (
+              <>
+              {fixes.size > 0 && (
+                <p className="doubt" style={{ marginTop: 0 }}>
+                  The applicant corrected {fixes.size} detail{fixes.size === 1 ? '' : 's'} the system read. Compare {fixes.size === 1 ? 'it' : 'them'} with the file.
+                </p>
+              )}
               <table className="table ocr-table">
                 <thead><tr><th>Field</th><th>Read</th><th className="num">Sure</th><th title="Matches the form" aria-label="Matches the form">✓</th></tr></thead>
                 <tbody>
                   {read.map((f) => (
                     <tr key={f.field}>
                       <td>{FIELD_LABEL[f.field] ?? f.field}</td>
-                      <td>{f.value ?? <span className="muted">not found</span>}</td>
+                      <td>
+                        {f.value ?? <span className="muted">not found</span>}
+                        {fixes.get(f.field) && (
+                          <div className="small ocr-fix">Applicant corrected to <b>{fixes.get(f.field)!.student_value}</b></div>
+                        )}
+                      </td>
                       <td className="num">{f.confidence != null ? `${Math.round(Number(f.confidence) * 100)}%` : '—'}</td>
                       <td>{f.matches_form == null ? <span className="muted">—</span> : f.matches_form ? <span className="ok-text" title="matches the form">✓</span> : <strong className="error" title="differs from the form">✗</strong>}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              {[...fixes.values()].some((c) => !read.some((f) => f.field === c.field)) && (
+                <div className="small" style={{ marginTop: 10 }}>
+                  <b>Other details the applicant entered from the document</b>
+                  <dl className="facts">
+                    {[...fixes.values()].filter((c) => !read.some((f) => f.field === c.field)).map((c) => (
+                      <Fragment key={c.field}><dt>{FIELD_LABEL[c.field] ?? c.field}</dt><dd>{c.student_value}</dd></Fragment>
+                    ))}
+                  </dl>
+                </div>
+              )}
+              {linesOf(checks[0]?.layers) && (
+                <details className="dm-text">
+                  <summary>Everything OCR read ({linesOf(checks[0]?.layers)!.length} lines)</summary>
+                  <pre>{linesOf(checks[0]?.layers)!.map((l) => (l.conf < UNSURE_LINE ? `${l.text}   [unsure]` : l.text)).join('\n')}</pre>
+                </details>
+              )}
+              </>
             )}
             {ocrMsg && <p className="error" role="alert">{ocrMsg}</p>}
             {doc.type_code !== 'photo_2x2' && (
@@ -269,36 +296,5 @@ export function DocumentCheck() {
         </aside>
       </div>
     </>
-  )
-}
-
-/** A Word file shown in the page (docx-preview, loaded only when a Word file is opened), with a download link. */
-function WordPreview({ url }: { url: string }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<'loading' | 'ok' | 'failed'>('loading')
-  useEffect(() => {
-    let live = true
-    ;(async () => {
-      try {
-        const [{ renderAsync }, res] = await Promise.all([import('docx-preview'), fetch(url)])
-        if (!res.ok) throw new Error(String(res.status))
-        const blob = await res.blob()
-        if (!live || !box.current) return
-        box.current.innerHTML = ''
-        await renderAsync(blob, box.current, undefined, { inWrapper: false, ignoreWidth: true, ignoreHeight: true, breakPages: false })
-        if (live) setState('ok')
-      } catch {
-        if (live) setState('failed')
-      }
-    })()
-    return () => { live = false }
-  }, [url])
-  return (
-    <div style={{ width: '100%' }}>
-      {state === 'loading' && <p className="muted">Opening the Word file…</p>}
-      {state === 'failed' && <p className="error">The Word file could not be shown here. Download it to check it.</p>}
-      <div ref={box} className="word-preview" />
-      <a className="btn btn-outline" style={{ marginTop: 10 }} href={url} target="_blank" rel="noreferrer">Download the Word file (link valid 5 minutes)</a>
-    </div>
   )
 }

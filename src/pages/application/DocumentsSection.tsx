@@ -1,8 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ACCEPT, extOf, formatBytes, isPhoto, prepareUpload, sha256Hex, toDrawable } from '../../lib/files'
 import { Icon } from '../../components/Icons'
 import { supabase } from '../../lib/supabase'
 import { docNeeded, type DocumentRow, type DocumentType } from '../../lib/types'
+import { FIELD_LABEL, KIND_WORDS, linesOf, type Correction, type KindCheck, type ReadField, type ReadLine } from '../../lib/ocrFields'
+import { DocReadModal } from './DocReadModal'
 import type { SectionProps } from './ApplicationPage'
 
 const STATUS_TEXT: Record<DocumentRow['verification_status'], string> = {
@@ -115,7 +117,7 @@ function docText(type: DocumentType, yearLevel: number | null | undefined): { na
 }
 
 /** What the upload check found (owner, Dec 2). */
-interface Notice { kind: string; looksLike: string | null; missing: string[]; mismatched: string[]; outcome: string }
+interface Notice { kind: string; looksLike: string | null; missing: string[]; mismatched: string[]; outcome: string; corrected: string[] }
 
 /** The details the check looks for, in words for the student (fields from ml/src/beneficiary_ml/documents.py). */
 const FIELD_WORDS: Record<string, string> = {
@@ -125,18 +127,13 @@ const FIELD_WORDS: Record<string, string> = {
   taxable_year: 'the tax year', gross_annual_income: 'the income', patient_name: "the patient's name", physician: "the doctor's name",
   readable_writing: 'enough clear writing',
 }
-const KIND_WORDS: Record<string, string> = {
-  cor: 'a Certificate of Registration (COR)', gwa_certificate: 'a grades document', barangay_indigency: 'a barangay certificate',
-  voter: "a voter's ID or certificate", income_proof: 'an ITR or BIR document', medical_certificate: 'a medical certificate',
-  statement: 'a written statement', research_paper: 'a research paper or thesis', id_card: 'an ID card',
-  receipt: 'a receipt or proof of payment', birth_certificate: 'a birth, marriage or death certificate',
-  form: 'a blank or filled-in form', slides_or_notes: 'class notes, slides or a worksheet',
-}
 
 /** The notice from a check result: what kind of document it looks like, and which details were missing or differ. */
-function toNotice(kind: { verdict: string; looks_like: string | null } | null, missing: string[], mismatched: string[], outcome: string): Notice {
+function toNotice(kind: { verdict: string; looks_like: string | null } | null, missing: string[], mismatched: string[], outcome: string,
+  corrected: string[] = []): Notice {
   return {
     outcome,
+    corrected: [...new Set(corrected.map((f) => FIELD_WORDS[f] ?? (FIELD_LABEL[f] ?? f).toLowerCase()))],
     kind: kind?.verdict ?? 'match',
     looksLike: kind?.looks_like ?? null,
     missing: [...new Set(missing.map((f) => FIELD_WORDS[f]).filter(Boolean))],
@@ -147,7 +144,11 @@ function toNotice(kind: { verdict: string; looks_like: string | null } | null, m
 /** The notice after an upload: fine, or what may be wrong. The student can always continue. */
 function UploadNotice({ notice, docName }: { notice: Notice; docName: string }) {
   const wrong = notice.kind !== 'match'
+  const them = notice.corrected.length === 1 ? 'it' : 'them'
   if (!wrong && !notice.missing.length && !notice.mismatched.length) {
+    if (notice.corrected.length) {
+      return <div className="small muted">You corrected {list(notice.corrected)}. MESO staff will compare {them} with your file by hand.</div>
+    }
     // nothing the student can fix, but the check still wants a person to look (e.g. an old date): say so plainly
     return notice.outcome === 'pass'
       ? <div className="small success">Checked: this looks like the right document.</div>
@@ -163,6 +164,7 @@ function UploadNotice({ notice, docName }: { notice: Notice; docName: string }) 
         )}
         {notice.kind !== 'unreadable' && notice.missing.length > 0 && <li>We could not find {list(notice.missing)} on it.</li>}
         {notice.mismatched.length > 0 && <li>{cap(list(notice.mismatched))} on it {notice.mismatched.length === 1 ? 'does' : 'do'} not match what you entered.</li>}
+        {notice.corrected.length > 0 && <li>You corrected {list(notice.corrected)}. MESO staff will compare {them} with your file.</li>}
       </ul>
       <span>
         You can still continue. If this is the right document, keep it: MESO staff will check it by hand, so your application
@@ -191,29 +193,50 @@ export function DocCard(props: {
   const [doubt, setDoubt] = useState<{ file: File; reason: string } | null>(null)
   const [readable, setReadable] = useState(false)
   const [reading, setReading] = useState(false)
-  const [notice, setNotice] = useState<Notice | null>(null)
   // the notice stays when the student leaves this part and comes back (owner, Dec 3): rebuilt from the saved check
   // only while nobody at the office has decided on the file yet
   const currentId = current && ['pending', 'pass', 'review'].includes(current.verification_status) ? current.id : null
+  // what the check found, what OCR read and what the student corrected (owner, Dec 5: see and correct what was read)
+  const [read, setRead] = useState<{
+    id: string; kind: KindCheck | null; lines: ReadLine[] | null; outcome: string; fields: ReadField[]; corrections: Correction[]
+  } | null>(null)
+  const [readTick, setReadTick] = useState(0)
   useEffect(() => {
-    if (!currentId || type.code === 'photo_2x2') { setNotice(null); return }
+    if (!currentId || type.code === 'photo_2x2') { setRead(null); return }
     let gone = false
     void (async () => {
-      const [chk, flds] = await Promise.all([
+      const [chk, flds, cor] = await Promise.all([
         supabase.from('document_checks').select('layers,outcome').eq('document_id', currentId).is('reviewer_decision', null)
           .order('id', { ascending: false }).limit(1).maybeSingle(),
-        supabase.from('extracted_fields').select('field,value,matches_form').eq('document_id', currentId),
+        supabase.from('extracted_fields').select('field,value,confidence,matches_form').eq('document_id', currentId).order('id'),
+        supabase.from('document_corrections').select('field,ocr_value,student_value,updated_at').eq('document_id', currentId),
       ])
-      if (gone || !chk.data) return   // not read yet: nothing to show
-      const kind = (chk.data.layers as { document_type?: { verdict: string; looks_like: string | null } } | null)?.document_type
-      const fields = (flds.data ?? []) as { field: string; value: string | null; matches_form: boolean | null }[]
-      setNotice((n) => n ?? toNotice(kind ?? null,
-        fields.filter((f) => f.value == null || f.value === '').map((f) => f.field),
-        fields.filter((f) => f.value != null && f.matches_form === false).map((f) => f.field),
-        (chk.data as { outcome?: string }).outcome ?? 'review'))
+      if (gone) return
+      if (!chk.data) { setRead(null); return }   // not read yet: nothing to show
+      setRead({
+        id: currentId,
+        kind: (chk.data.layers as { document_type?: KindCheck } | null)?.document_type ?? null,
+        lines: linesOf(chk.data.layers),
+        outcome: (chk.data as { outcome?: string }).outcome ?? 'review',
+        fields: (flds.data ?? []) as ReadField[],
+        corrections: (cor.data ?? []) as Correction[],
+      })
     })()
     return () => { gone = true }
-  }, [currentId, type.code])
+  }, [currentId, type.code, readTick])
+  const corrections = useMemo(() => new Map((read?.corrections ?? []).map((c) => [c.field, c])), [read])
+  const notice = useMemo(() => {
+    if (!read || read.id !== currentId) return null
+    // a corrected detail is no longer "missing" or "different": the student has answered it, staff compare it
+    const open = read.fields.filter((f) => !corrections.has(f.field))
+    return toNotice(read.kind,
+      open.filter((f) => f.value == null || f.value === '').map((f) => f.field),
+      open.filter((f) => f.value != null && f.matches_form === false).map((f) => f.field),
+      read.outcome, [...corrections.keys()].filter((k) => read.fields.some((f) => f.field === k)))
+  }, [read, currentId, corrections])
+  // the file beside what the system found and read, in a window (owner, Dec 5)
+  const [showRead, setShowRead] = useState(false)
+  const problem = !!notice && (notice.kind !== 'match' || notice.missing.length > 0 || notice.mismatched.length > 0)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const readingOther = useDocReading()
   const blocked = readingOther !== null
@@ -257,7 +280,7 @@ export function DocCard(props: {
         .select('id')
         .single()
       if (ins.error) throw ins.error
-      setNotice(null)
+      setShowRead(false)
       if (current) {
         // keep the old row for the audit trail, but it no longer counts
         const old = await supabase.from('documents').update({ is_current: false }).eq('id', current.id)
@@ -290,9 +313,8 @@ export function DocCard(props: {
       setReadingName(null)    // always unlocks, even if the check fails
     }
     if (error || !data) return    // the reader is unavailable: staff still check the file
-    const r = data as { outcome: string; document_type: { verdict: string; looks_like: string | null } | null; missing: string[]; mismatched: string[] }
-    setNotice(toNotice(r.document_type, r.missing, r.mismatched, r.outcome))
     await reload()
+    setReadTick((t) => t + 1)     // load the saved check and what was read
   }
 
   /** Take the file off the application (owner, Dec 2). Like Replace, the row is kept for the audit trail but no longer counts. */
@@ -304,7 +326,7 @@ export function DocCard(props: {
     setBusy(false)
     setConfirmRemove(false)
     if (e) { setError('Could not remove the file. Try again.'); return }
-    setNotice(null)
+    setShowRead(false)
     setReadable(false)
     await reload()
   }
@@ -332,7 +354,12 @@ export function DocCard(props: {
         )}
         {reading && <div className="small reading-now" role="status"><span className="spinner" aria-hidden="true" /> Reading your document to check it. This can take up to a minute. Please wait here until it is done.</div>}
         {blockedMsg && blocked && <div className="error small" role="alert">Wait until the {readingOther} has been read, then upload this one.</div>}
-        {notice && <UploadNotice notice={notice} docName={text.name} />}
+        {notice && !reading && <UploadNotice notice={notice} docName={text.name} />}
+        {notice && !reading && (
+          <button type="button" className="button ghost small ocr-toggle" aria-haspopup="dialog" onClick={() => setShowRead(true)}>
+            {readOnly ? 'See what the system read' : problem ? 'See why, and enter the details' : 'See what was read, and enter the details'}
+          </button>
+        )}
         {readable && !error && !notice && !reading && <div className="small success">Looks readable. Uploaded.</div>}
         {doubt && (
           <div className="doubt" role="alert">
@@ -371,6 +398,16 @@ export function DocCard(props: {
             </button>
           )}
         </div>
+      )}
+      {showRead && read && current && read.id === current.id && (
+        <DocReadModal
+          docName={text.name} typeCode={type.code} yearLevel={props.yearLevel} documentId={current.id}
+          storagePath={current.storage_path} mime={current.mime_type ?? null}
+          kind={read.kind} lines={read.lines} fields={read.fields}
+          onReread={readOnly ? undefined : () => readNow(current.id)} rereading={reading} corrections={corrections} readOnly={readOnly}
+          onClose={() => setShowRead(false)}
+          onSaved={async () => { setReadTick((t) => t + 1); await reload() }}
+        />
       )}
       {confirmRemove && current && (
         <div className="doubt remove-confirm" role="alertdialog" aria-label="Remove this file?">
