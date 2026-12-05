@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { SkeletonPage } from '../../components/Skeleton'
 import { Link, useParams } from 'react-router-dom'
 import { useStaff } from '../../components/StaffLayout'
@@ -47,6 +47,9 @@ export function ApplicantFile() {
   const [forfeitOpen, setForfeitOpen] = useState(false)
   const [forfeitWhy, setForfeitWhy] = useState('')
   const [forfeitMissing, setForfeitMissing] = useState(false)
+  // need estimate runs by itself when a submitted step 2 file has none (owner, Dec 6: "make this automatic")
+  const [autoEst, setAutoEst] = useState<'idle' | 'running' | 'failed'>('idle')
+  const autoTried = useRef<string | null>(null)
 
   const load = useCallback(async () => {
     if (!id) return
@@ -85,8 +88,36 @@ export function ApplicantFile() {
   }, [id])
 
   useEffect(() => {
+    // a new file: clear the previous file's message and estimate state
+    setMsg(null)
+    setAutoEst('idle')
     load()
   }, [load])
+
+  /** Ask the ML service for the need estimate; returns an error message or null. */
+  async function estimate(appId: string): Promise<string | null> {
+    const { error } = await supabase.functions.invoke('ml-score', { body: { application_id: appId } })
+    if (!error) return null
+    const ctx = (error as { context?: Response }).context
+    const body = ctx ? await ctx.json().catch(() => null) : null
+    return body?.error ?? error.message
+  }
+
+  useEffect(() => {
+    if (!app || pred || app.stage !== 2 || app.status === 'draft' || members.length === 0 || autoTried.current === app.id) return
+    autoTried.current = app.id
+    setAutoEst('running')
+    estimate(app.id).then(async (err) => {
+      if (err) {
+        setAutoEst('failed')
+        setMsg({ kind: 'error', text: /422/.test(err) ? 'The need estimate could not run: some household or income answers are missing.' : `The need estimate could not run by itself: ${err}` })
+        return
+      }
+      setAutoEst('idle')
+      await load()
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app, pred, members])
 
   async function act(fn: () => Promise<{ error: { message: string } | null }>, ok: string) {
     setBusy(true)
@@ -261,22 +292,25 @@ export function ApplicantFile() {
               ) : (
                 <p className="muted" style={{ margin: 0 }}>
                   {app.stage === 2 && app.status !== 'draft'
-                    ? 'No model score yet. Ask the ML service for an estimate; it reads only the household, income and living-condition answers.'
+                    ? members.length === 0
+                      ? 'No need estimate: this application has no household members listed, and the estimate needs them. It runs by itself once the household is filled in.'
+                      : autoEst === 'running'
+                      ? 'Getting the need estimate automatically from the household, income and living-condition answers…'
+                      : 'The need estimate could not run by itself. Press Try again.'
                     : 'The need estimate runs after step 2 is submitted (household and income are collected in step 2).'}
                 </p>
               )}
-              {app.stage === 2 && app.status !== 'draft' && (
+              {app.stage === 2 && app.status !== 'draft' && autoEst !== 'running' && (pred || (autoEst === 'failed' && members.length > 0)) && (
                 <button aria-busy={busy} className={`btn ${pred ? 'btn-plain' : ''}`} style={{ marginTop: 12 }} disabled={busy}
                   onClick={() => act(async () => {
-                    const { error } = await supabase.functions.invoke('ml-score', { body: { application_id: app.id } })
-                    if (!error) return { error: null }
-                    const ctx = (error as { context?: Response }).context
-                    const body = ctx ? await ctx.json().catch(() => null) : null
-                    return { error: { message: body?.error ?? error.message } }
+                    const err = await estimate(app.id)
+                    if (!err) setAutoEst('idle')
+                    return { error: err ? { message: err } : null }
                   }, 'Need estimate saved.')}>
-                  {busy ? 'Estimating…' : pred ? 'Estimate again' : 'Get need estimate'}
+                  {busy ? 'Estimating…' : pred ? 'Estimate again' : 'Try again'}
                 </button>
               )}
+              {autoEst === 'running' && !pred && <p className="small muted busy-note" role="status">Working. If the estimating service was asleep, this can take up to a minute.</p>}
               {busy && <p className="small muted busy-note" role="status">Working. If the estimating service was asleep, this can take up to a minute.</p>}
               {pred && app.stage === 2 && (
                 <div className="mt">
