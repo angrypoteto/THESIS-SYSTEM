@@ -36,7 +36,7 @@ const STEP2: [string, string, IconName][] = [
   ['/staff/ranking', 'Ranking', 'ranking'],
 ]
 const ADMIN: [string, string, IconName][] = [
-  ['/admin/criteria', 'Criteria & weights', 'sliders'],
+  ['/admin/criteria', 'Criteria & points', 'sliders'],
   ['/admin/cycles', 'Cycles & slots', 'cycle'],
   ['/admin/users', 'Users & roles', 'key'],
   ['/admin/duplicates', 'Duplicates', 'copy'],

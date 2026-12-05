@@ -106,7 +106,7 @@ async function readability(file: File): Promise<string | null> {
  * The name and hint of a document slot. The grades slot asks only for the document that fits the student's year level
  * from the profile (owner, Dec 2): incoming 1st year = Grade 12 report card, incoming 2nd year = 1st-year college grades.
  */
-function docText(type: DocumentType, yearLevel: number | null | undefined): { name: string; hint: string | undefined } {
+export function docText(type: DocumentType, yearLevel: number | null | undefined): { name: string; hint: string | undefined } {
   if (type.code === 'gwa_certificate' && Number(yearLevel) === 1) {
     return { name: 'Grade 12 report card (Form 138)', hint: 'Your Grade 12 report card or a certified copy of your Grade 12 grades. Must show your general average.' }
   }
@@ -319,7 +319,7 @@ export function DocCard(props: {
   }
 
   return (
-    <div className={`doc-card ${files.length ? 'has-doc' : ''}`}>
+    <div id={`doc-${type.code}`} className={`doc-card ${files.length ? 'has-doc' : ''}`}>
       <div>
         <strong>{text.name}</strong> {type.required ? <span className="pill small">required</span> : <span className="muted small">optional</span>}
         <div className="muted small">{text.hint}</div>
