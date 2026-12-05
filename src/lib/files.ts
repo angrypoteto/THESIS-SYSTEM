@@ -36,8 +36,8 @@ async function startsWith(file: Blob, sig: number[]): Promise<boolean> {
   return sig.every((v, i) => b[i] === v)
 }
 
-const MAX_SIDE = 1800 // px; keeps certificate text readable for OCR
-const TARGET_BYTES = 350 * 1024
+const MAX_SIDE = 2600 // px; small print on certificates stays sharp enough for OCR (was 1800)
+const TARGET_BYTES = 1200 * 1024   // was 350 KB: heavier compression blurred the letters
 
 /** A photo in a format the browser can draw (iPhone HEIC and scanner TIFF are converted first). */
 export async function toDrawable(file: File): Promise<Blob> {
@@ -71,7 +71,7 @@ export function isPhoto(file: File): boolean {
 }
 
 /**
- * Ready to upload: photos become a JPEG (longest side <= 1800 px, ~350 KB); PDFs and Word files pass through.
+ * Ready to upload: photos become a JPEG (longest side <= 2600 px, ~1.2 MB, same shape as the photo); PDFs and Word files pass through.
  * Throws a message the student can act on for anything else.
  */
 export async function prepareUpload(file: File): Promise<Blob> {
@@ -102,10 +102,10 @@ export async function prepareUpload(file: File): Promise<Blob> {
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
 
-  let quality = 0.85
+  let quality = 0.92
   let blob = await toJpeg(canvas, quality)
-  while (blob.size > TARGET_BYTES && quality > 0.5) {
-    quality -= 0.1
+  while (blob.size > TARGET_BYTES && quality > 0.65) {
+    quality -= 0.07
     blob = await toJpeg(canvas, quality)
   }
   return blob

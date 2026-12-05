@@ -1,3 +1,4 @@
+import { FIELD_LABEL } from './ocrFields'
 /** Plain-language audit entries (owner, Nov 24: "make the details more detailed on what it did"). */
 
 export interface LogRow {
@@ -61,7 +62,7 @@ export function appIdOf(r: LogRow): string | null {
   const p = r.payload as Obj
   if (r.entity === 'applications') return r.entity_id
   const row = ((p.row ?? p.new) as Obj | undefined) ?? {}
-  return (row.application_id as string) ?? null
+  return (row.application_id as string) ?? (p.application_id as string) ?? null
 }
 export function personIdOf(r: LogRow): string | null {
   return r.entity === 'profiles' || r.entity === 'auth.users' || r.entity === 'applicants' ? r.entity_id : null
@@ -94,6 +95,11 @@ export function describe(r: LogRow, n: Names): { text: string; sub?: string } {
         sub: Object.entries(p).filter(([k]) => k !== 'step2_closed').map(([k, v]) => `${words(k)}: ${v}`).join(' · ') }
     case 'interview.schedule': return { text: `Scheduled the interview${forWho}`, sub: p.slot_start ? val('slot_start', p.slot_start) : undefined }
     case 'interview.batches': return { text: `Scheduled ${p.applicants} interviews in ${p.batches} batches for ${cycle}`, sub: `${p.batch_size} per batch · ${p.order === 'name' ? 'alphabetical' : 'by rank'}` }
+    case 'document.fields_corrected': {
+      const ch = Object.entries((p.changes ?? {}) as Record<string, { read?: string | null; to?: string | null }>)
+        .map(([k, v]) => `${FIELD_LABEL[k] ?? words(k)}: ${v.to == null ? 'back to what was read' : `"${v.read ?? 'nothing'}" to "${v.to}"`}`)
+      return { text: `${who ?? 'The applicant'} corrected what the system read on the ${DOC[p.type as string] ?? 'document'}`, sub: ch.join(' · ') }
+    }
     case 'interview.batch_moved': return { text: `Moved interview batch ${p.label ?? ''} for ${cycle}`, sub: `${val('to', p.to)} · ${p.applicants} applicant${p.applicants === 1 ? '' : 's'} emailed` }
     case 'interview.followup': return { text: `Set the make-up interview dates for ${cycle}`, sub: p.cutoff ? `cut-off ${val('cutoff', p.cutoff)}` : 'no cut-off' }
     case 'interview.missed_emailed': return { text: `Emailed the make-up dates to ${p.sent} applicants who missed their interview`, sub: cycle ?? undefined }
