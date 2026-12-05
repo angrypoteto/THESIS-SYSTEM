@@ -3,6 +3,8 @@ import { Link, Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { ALL_COURSES, DEPARTMENTS, departmentOf, SHS_SCHOOLS } from '../lib/office'
 import { supabase } from '../lib/supabase'
+import { Icon } from '../components/Icons'
+import { avatarPath, avatarUrl, squarePhoto } from '../lib/avatar'
 
 interface Option {
   id: number
@@ -52,6 +54,38 @@ export function Profile() {
   const [ready, setReady] = useState(false)
   // Applicant ID (MESO-YYYY-NNNNN): given only when the applicant passes the qualifying exam (client flow v3)
   const [applicantNo, setApplicantNo] = useState<string | null>(null)
+  // profile photo (owner, Dec 6): camera button on the circle
+  const [photo, setPhoto] = useState<string | null>(null)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoMsg, setPhotoMsg] = useState<string | null>(null)
+  useEffect(() => {
+    if (profile) void avatarUrl(profile.id).then(setPhoto)
+  }, [profile])
+
+  async function pickPhoto(file: File) {
+    if (!profile) return
+    setPhotoMsg(null)
+    setPhotoBusy(true)
+    try {
+      const blob = await squarePhoto(file)
+      const { error } = await supabase.storage.from('avatars').upload(avatarPath(profile.id), blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '0' })
+      if (error) throw new Error('The photo could not be saved. Try again.')
+      setPhoto(await avatarUrl(profile.id))
+    } catch (e) {
+      setPhotoMsg(e instanceof Error ? e.message : 'The photo could not be saved. Try again.')
+    } finally {
+      setPhotoBusy(false)
+    }
+  }
+
+  async function removePhoto() {
+    if (!profile) return
+    setPhotoBusy(true)
+    const { error } = await supabase.storage.from('avatars').remove([avatarPath(profile.id)])
+    setPhotoBusy(false)
+    if (error) setPhotoMsg('The photo could not be removed. Try again.')
+    else { setPhoto(null); setPhotoMsg(null) }
+  }
 
   useEffect(() => {
     supabase.from('schools').select('id,name').eq('is_active', true).eq('is_eligible', true).order('name').then(({ data }) => setSchools(data ?? []))
@@ -163,7 +197,19 @@ export function Profile() {
       <div className="profile-grid">
         <aside className="profile-side">
           <section className="card profile-summary">
-            <span className="avatar-lg" aria-hidden="true">{initials}</span>
+            <div className="avatar-wrap">
+              {photo
+                ? <img className="avatar-lg avatar-img" src={photo} alt="Your profile photo" onError={() => setPhoto(null)} />
+                : <span className="avatar-lg" aria-hidden="true">{initials}</span>}
+              <label className="avatar-cam" title={photo ? 'Change photo' : 'Add a profile photo'} aria-busy={photoBusy}>
+                {photoBusy ? <span className="spinner" aria-hidden="true" /> : <Icon name="camera" size={16} />}
+                <span className="sr-only">{photo ? 'Change your profile photo' : 'Add a profile photo'}</span>
+                <input type="file" accept="image/*,.heic,.heif" disabled={photoBusy}
+                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void pickPhoto(f) }} />
+              </label>
+            </div>
+            {photo && !photoBusy && <button type="button" className="link-button link small avatar-remove" onClick={() => void removePhoto()}>Remove photo</button>}
+            {photoMsg && <span className="error small" role="alert">{photoMsg}</span>}
             <h2>{[n.first_name, n.surname].filter(Boolean).join(' ') || profile.full_name}</h2>
             <span className="small muted">{profile.student_number ?? ''}</span>
             {isApplicant && (

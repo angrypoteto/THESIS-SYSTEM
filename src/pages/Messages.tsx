@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { LoadMore, useLazyCount } from '../components/Skeleton'
 import { SkeletonLines } from '../components/Skeleton'
-import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 
 interface Note { id: number; title: string; body: string; link: string | null; created_at: string; read_at: string | null }
@@ -26,7 +25,6 @@ export function Messages() {
       live = false
     }
   }, [])
-  const route = (link: string | null) => (link ? link.replace(/^#/, '') : null)
 
   const lazy = useLazyCount((notes?.length ?? 0), 40)
   return (
@@ -49,7 +47,6 @@ export function Messages() {
               <time className="small muted" dateTime={n.created_at}>{new Date(n.created_at).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>
             </div>
             <p>{n.body}</p>
-            {route(n.link) && <Link className="btn btn-plain small" to={route(n.link)!}>Open</Link>}
           </article>
         ))}
       
