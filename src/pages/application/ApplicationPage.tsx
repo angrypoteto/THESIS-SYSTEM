@@ -5,7 +5,7 @@ import { useAuth } from '../../auth/AuthProvider'
 import { departmentOf } from '../../lib/office'
 import { supabase } from '../../lib/supabase'
 import { docNeeded, type ApplicantRow, type Application, type DocumentRow, type DocumentType, type HouseholdMember, type ProgramCycle } from '../../lib/types'
-import { DocumentsSection, useDocReading } from './DocumentsSection'
+import { DocumentsSection, docText, useDocReading } from './DocumentsSection'
 import { HouseholdSection } from './HouseholdSection'
 import { LivingSection, livingProblem } from './LivingSection'
 import { LocationSection } from './LocationSection'
@@ -231,6 +231,15 @@ export function ApplicationPage() {
   const idx = steps.findIndex((s) => s.key === current)
   const props: SectionProps = { data, readOnly, reload: load }
 
+  // which sections are filled in (for the ticks and the progress ring)
+  const reqDocs = data.docTypes.filter((t) => t.stage <= stage && docNeeded(t, data.app, data.members))
+  const missingDocs = reqDocs.filter((t) => !data.documents.some((d) => d.type_code === t.code))
+  // say which document is missing instead of a vague "try again" (owner, Dec 6), and mark its box
+  const docProblem = missingDocs.length ? {
+    field: `doc-${missingDocs[0].code}`,
+    text: `Upload ${missingDocs.length === 1 ? 'this document' : `these ${missingDocs.length} documents`} first: ${missingDocs.map((t) => docText(t, data.applicant.year_level).name).join('; ')}.`,
+  } : null
+
   const hints: Record<StepKey, string> = {
     household: `${data.members.length || 'No'} members`,
     living: Object.keys(data.app.ses_inputs ?? {}).length ? 'Answered' : 'Housing, water, assets',
@@ -238,11 +247,10 @@ export function ApplicationPage() {
     info: data.app.height_in != null ? 'Answered' : 'Height, siblings, parents',
     education: (data.app.character_refs ?? []).filter((r) => r.name).length ? 'Answered' : 'Schools, track, references',
     location: data.applicant.home_lat != null ? 'Pinned' : 'Pin on the map',
-    documents: `${data.documents.length} of ${data.docTypes.filter((t) => t.stage <= stage && docNeeded(t, data.app, data.members)).length} required`,
+    // documents with at least one file, not files: a document can have several (owner, Dec 6)
+    documents: `${reqDocs.length - missingDocs.length} of ${reqDocs.length} required`,
     submit: 'Declaration',
   }
-  // which sections are filled in (for the ticks and the progress ring)
-  const reqDocs = data.docTypes.filter((t) => t.stage <= stage && docNeeded(t, data.app, data.members))
   const done: Record<StepKey, boolean> = {
     school: data.app.gwa_declared != null,
     // done = the SAVED answers pass the same checks as the form (answers are saved even when incomplete, owner Dec 3)
@@ -257,7 +265,7 @@ export function ApplicationPage() {
     household: data.members.length > 0 && data.app.declared_monthly_income != null,
     living: !livingProblem(data.app.ses_inputs ?? {}),
     location: data.applicant.home_lat != null,
-    documents: reqDocs.every((t) => data.documents.some((d) => d.type_code === t.code)),
+    documents: missingDocs.length === 0,
     submit: false,
   }
   const work = steps.filter((x) => x.key !== 'submit')
@@ -362,7 +370,7 @@ export function ApplicationPage() {
             {vIdx < steps.length - 1 && (
               <button className="btn btn-lg" onClick={() => {
                 if (reading) { setSnackTick((t) => t + 1); return setWaitRead(true) }
-                if (!done[view]) { setSnackTick((t) => t + 1); showProblemBox(stepProblems[view]?.field); return setNeedDone(true) }
+                if (!done[view]) { setSnackTick((t) => t + 1); showProblemBox((view === 'documents' ? docProblem : stepProblems[view])?.field); return setNeedDone(true) }
                 setNeedDone(false)
                 setStep(steps[vIdx + 1].key)
               }}>
@@ -374,8 +382,8 @@ export function ApplicationPage() {
             text={`We are still reading your ${reading ?? 'document'}. You can move on once it is done.`}
             onClose={() => setWaitRead(false)} />
           <Snackbar key={`need-${snackTick}`} open={needDone && !done[view] && !(waitRead && reading)}
-            title={stepProblems[view] ? 'Before you continue' : 'Saving your answers'}
-            text={stepProblems[view]?.text ?? `Try again in a moment. ${steps[vIdx + 1]?.label ?? 'The next part'} opens once ${steps[vIdx].label.toLowerCase()} is complete.`}
+            title={stepProblems[view] || (view === 'documents' && docProblem) ? 'Before you continue' : 'Saving your answers'}
+            text={(view === 'documents' ? docProblem?.text : stepProblems[view]?.text) ?? `Try again in a moment. ${steps[vIdx + 1]?.label ?? 'The next part'} opens once ${steps[vIdx].label.toLowerCase()} is complete.`}
             onClose={() => setNeedDone(false)} />
         </div>
       </div>
