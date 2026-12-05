@@ -834,11 +834,11 @@ label.inline select { width: auto; }
 /* ---------- journey path: the five stops of the program (redesign signature, Nov 24) ---------- */
 .journey { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; }
 .journey li { display: grid; justify-items: center; text-align: center; gap: 6px; position: relative; padding: 0 4px; }
-.journey li::before { content: ""; position: absolute; top: 18px; left: -50%; width: 100%; height: 3px; background: #CBD6E6; }
+.journey li::before { content: ""; position: absolute; top: 18px; left: -50%; width: 100%; height: 3px; background: #CBD6E6; z-index: 0; }
 .journey li:first-child::before { display: none; }
 .journey li.done::before, .journey li.now::before { background: var(--blue); }
 .journey .dot { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; position: relative;
-  background: var(--surface); border: 3px solid #CBD6E6; color: var(--muted); }
+  background: var(--surface); border: 3px solid #CBD6E6; color: var(--muted); z-index: 1; }
 .journey li.done .dot { background: var(--blue); border-color: var(--blue); color: #fff; }
 .journey li.now .dot { border-color: var(--blue); color: var(--blue); box-shadow: 0 0 0 6px rgba(0, 56, 168, 0.14); }
 .journey li.last .dot { border-color: var(--gold); }
@@ -1456,3 +1456,34 @@ select[aria-invalid="true"] { border-color: var(--error); background-color: #FEF
 .dm-lines li.unsure .dm-line-text { color: var(--muted); }
 .dm-unsure { flex: none; font-family: inherit; font-size: 11px; color: #8A3B00; }
 .dm-reread { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+
+/* document card buttons (owner, Dec 6: "not that colorful ... seen much better"): plain white, grey border, dark text */
+.button.doc-btn { background: #fff; color: #1F2937; border: 1px solid #9AA5B4; font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06); }
+.button.doc-btn:hover { background: #F3F4F6; color: #111827; border-color: #6B7280; }
+.button.doc-btn:focus-visible { outline: 2px solid #1F2937; outline-offset: 2px; }
+.button.doc-btn-remove:hover { color: #B42318; border-color: #B42318; background: #fff; }
+
+/* application step list stays in view while the form scrolls (owner, Dec 6); phones keep the row of steps at the top */
+@media (min-width: 761px) {
+  .form-layout > .step-list { position: sticky; top: 88px; max-height: calc(100vh - 104px); overflow-y: auto; }
+}
+
+/* profile photo (owner, Dec 6): a small camera button on the circle */
+.avatar-wrap { position: relative; width: 76px; height: 76px; }
+.avatar-img { object-fit: cover; display: block; }
+.avatar-cam { position: absolute; right: -4px; bottom: -4px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: #fff; color: #1F2937; border: 1px solid #9AA5B4; box-shadow: 0 1px 3px rgba(16, 24, 40, 0.15); cursor: pointer; }
+.avatar-cam:hover { background: #F3F4F6; border-color: #6B7280; }
+.avatar-cam:focus-within { outline: 2px solid #1F2937; outline-offset: 2px; }
+.avatar-cam input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.avatar-cam .spinner { width: 14px; height: 14px; }
+.avatar-remove { min-height: 0; padding: 0; font-size: 12.5px; font-weight: 500; }
+
+/* several files per document (owner, Dec 6: "accept multiple files"): each file its own row with its own buttons */
+.doc-files { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.doc-file { display: grid; gap: 8px; padding: 10px 0 0; border-top: 1px solid rgba(16, 24, 40, 0.08); }
+.doc-file:first-child { border-top: 0; padding-top: 0; }
+.doc-file-main { display: grid; gap: 8px; }
+.doc-file-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.doc-file-actions:empty { display: none; }
+.doc-file .remove-confirm { margin-top: 0; }
